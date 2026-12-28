@@ -17,7 +17,7 @@ def behaviour(environment: Environment, wheel: Path, tests: Path) -> dict[str, s
     environment.pip("install", "--force-reinstall", wheel)
     greet = environment.command("greet")
     # On Windows the tests can be on another drive, where pytest finds no root itself.
-    options = ["-q", "-p", "no:cacheprovider", "--rootdir", tests.parent]
+    options = ["-q", "-p", "no:cacheprovider", f"--rootdir={tests.parent}"]
     run_python(environment.site, "-m", "pytest", *options, tests)
     return {
         "greeting": run([greet, "Ada", "--language", "fr"]),
