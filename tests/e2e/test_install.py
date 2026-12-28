@@ -16,7 +16,9 @@ def behaviour(environment: Environment, wheel: Path, tests: Path) -> dict[str, s
     """Install a wheel, and use it in every way that it offers."""
     environment.pip("install", "--force-reinstall", wheel)
     greet = environment.command("greet")
-    run_python(environment.site, "-m", "pytest", "-q", "-p", "no:cacheprovider", tests)
+    # On Windows the tests can be on another drive, where pytest finds no root itself.
+    options = ["-q", "-p", "no:cacheprovider", "--rootdir", tests.parent]
+    run_python(environment.site, "-m", "pytest", *options, tests)
     return {
         "greeting": run([greet, "Ada", "--language", "fr"]),
         "help": run([greet, "--help"]),
