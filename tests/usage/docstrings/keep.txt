@@ -1,0 +1,18 @@
+# Copyright 2026 The greetings authors
+"""Greet people."""
+
+DEFAULT = "Hello"
+
+
+def greet(name: str, word: str = DEFAULT) -> str:
+    """Greet someone by name.
+
+    Args:
+        name: Who to greet.
+        word: How to greet them.
+
+    Example:
+        greet("Ada")
+    """
+
+    return f"{word}, {name}"

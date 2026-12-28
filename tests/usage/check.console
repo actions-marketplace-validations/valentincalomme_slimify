@@ -1,0 +1,2 @@
+$ slimify check dist/*.whl --max-size 1kB
+greetings-1.0-py3-none-any.whl (4.9 kB): 3 files to remove (2.2 kB), see slimify inspect; larger than 1.0 kB

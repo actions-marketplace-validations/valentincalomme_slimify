@@ -4,11 +4,13 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import pytest
 
 from slimify.cli import main
 from tests.conftest import MakeWheel
+from tests.demo import build_wheel
 
 FILES = {
     "demo/__init__.py": "",
@@ -84,3 +86,102 @@ def test_runs_as_a_module() -> None:
     command = [sys.executable, "-m", "slimify", "--version"]
     result = subprocess.run(command, capture_output=True, text=True, check=True)
     assert result.stdout.strip() == "0.0.1"
+
+
+@pytest.fixture
+def wheel(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
+    """Build the example wheel, and work in the directory that has `dist`."""
+    monkeypatch.chdir(tmp_path)
+    return str(build_wheel(Path("dist")))
+
+
+@pytest.mark.usefixtures("wheel")
+@pytest.mark.parametrize("options", [[], ["-o", "out", "--dry-run"]])
+def test_slim_needs_one_destination(options: list[str]) -> None:
+    """Nothing is replaced unless that was asked for."""
+    with pytest.raises(SystemExit) as error:
+        main(["slim", "dist/x.whl", *options])
+    assert error.value.code == 2
+
+
+def test_slim_does_not_replace_by_accident(
+    wheel: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Writing to the directory of the wheel needs --in-place."""
+    before = Path(wheel).read_bytes()
+    assert main(["slim", wheel, "-o", "dist/../dist"]) == 2
+    assert "use --in-place" in capsys.readouterr().err
+    assert Path(wheel).read_bytes() == before
+    assert main(["slim", wheel, "--in-place"]) == 0
+    assert len(Path(wheel).read_bytes()) < len(before)
+
+
+def test_slim_json(wheel: str, capsys: pytest.CaptureFixture[str]) -> None:
+    """The JSON report is complete."""
+    assert main(["slim", wheel, "-o", "out", "--level", "comments", "--json"]) == 0
+    [report] = json.loads(capsys.readouterr().out)
+    assert Path(report["output"]).stat().st_size == report["new_size"]
+    assert report["savings"] == report["size"] - report["new_size"] > 0
+    assert len(report["removed"]) == 3
+    assert [file["path"] for file in report["changed"]] == [
+        "greetings/cli.py",
+        "greetings/core.py",
+    ]
+
+
+def test_slim_reports_what_it_left_alone(capsys: pytest.CaptureFixture[str]) -> None:
+    """Files that were skipped, and files that read docstrings."""
+    with TemporaryDirectory() as directory:
+        extra = {
+            "greetings/old.py": "print 'hello'",
+            "greetings/odd.py": "print(len.__doc__)",
+        }
+        wheel = str(build_wheel(Path(directory), extra))
+        assert main(["slim", wheel, "--dry-run", "--docstrings", "remove"]) == 0
+    output = capsys.readouterr().out
+    assert "greetings/old.py: this Python version can't parse it" in output
+    assert "compare the wheels with verify:\n  greetings/odd.py" in output
+
+
+def test_settings_come_from_the_project(
+    wheel: str, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every command that has settings reads the file and the environment."""
+    Path("slimify.toml").write_text('keep = ["greetings/tests"]', encoding="utf-8")
+    assert main(["check", wheel]) == 0
+    assert main(["check", wheel, "--keep", "nothing"]) == 1
+    monkeypatch.setenv("SLIMIFY_MAX_SIZE", "1kB")
+    assert main(["check", wheel]) == 1
+    assert main(["check", wheel, "--max-size", "1MB"]) == 0
+    Path("slimify.toml").write_text("keep = 1", encoding="utf-8")
+    capsys.readouterr()
+    assert main(["inspect", wheel]) == 2
+    assert "slimify.toml: keep: expected a list" in capsys.readouterr().err
+
+
+def test_missing_files_are_reported(
+    wheel: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """No command shows a traceback for a wrong name."""
+    for command in (
+        ["slim", "no.whl", "--dry-run"],
+        ["check", "no.whl"],
+        ["verify", wheel, "no.whl"],
+        ["badge", "no.whl"],
+        ["inspect", wheel, "--config", "no.toml"],
+    ):
+        assert main(command) == 2
+        error = capsys.readouterr().err
+        assert error.startswith("slimify: no.")
+        assert "No such file" in error
+
+
+def test_verify_exit_codes(wheel: str, capsys: pytest.CaptureFixture[str]) -> None:
+    """A difference fails, and so does a comparison of nothing."""
+    broken = {"greetings/cli.py": "import not_there"}
+    other = str(build_wheel(Path("other"), broken))
+    assert main(["verify", wheel, wheel]) == 0
+    assert main(["verify", wheel, other]) == 1
+    output = capsys.readouterr().out
+    assert "greetings.cli: ModuleNotFoundError" in output
+    assert output.endswith("Compared 5 modules: 1 changed.\n")

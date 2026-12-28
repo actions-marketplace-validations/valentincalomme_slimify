@@ -1,0 +1,7 @@
+$ slimify slim dist/*.whl -o slimmed --keep "greetings/tests/*" --level comments
+greetings-1.0-py3-none-any.whl (4.9 kB)
+
+Shortened 2 files by 174 B before compression.
+
+Now 4.8 kB, 2.1% smaller.
+Written to slimmed/greetings-1.0-py3-none-any.whl

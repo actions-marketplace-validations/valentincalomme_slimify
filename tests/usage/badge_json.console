@@ -1,0 +1,7 @@
+$ slimify badge dist/greetings-1.0-py3-none-any.whl --level comments --format json
+{
+  "schemaVersion": 1,
+  "label": "slimify",
+  "message": "48% smaller",
+  "color": "brightgreen"
+}

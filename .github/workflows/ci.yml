@@ -19,13 +19,17 @@ jobs:
           - windows
           - ubuntu
         python-version:
+          - "3.11"
           - "3.12"
+          - "3.13"
         uv-version:
           - "0.4.0"
 
     env:
       # Configure a constant location for the uv cache
       UV_CACHE_DIR: /tmp/.uv-cache
+      # Otherwise uv may pick another Python that is installed
+      UV_PYTHON: ${{ matrix.python-version }}
 
     runs-on: ${{ matrix.os }}-latest
 
@@ -36,7 +40,10 @@ jobs:
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v5
         with:
-          python-version: ${{ matrix.python-version }}
+          # The pre-commit hooks need 3.12
+          python-version: |
+            3.12
+            ${{ matrix.python-version }}
 
       - name: Set up uv
         if: ${{ matrix.os == 'ubuntu' || matrix.os == 'macos' }}

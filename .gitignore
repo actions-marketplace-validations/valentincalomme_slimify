@@ -12,6 +12,7 @@
 !**/.gitignore
 
 # Root folder files
+!/.gitattributes
 !/.pre-commit-config.yaml
 !/CHANGELOG.md
 !/LICENSE
@@ -26,6 +27,9 @@
 !/**/src/**/*.py
 !/**/src/**/py.typed
 !/tests/**/*.py
+!/tests/usage/*.console
+!/tests/usage/*.toml
+!/tests/usage/docstrings/*.txt
 
 # Documentation
 !/docs/**/*.md

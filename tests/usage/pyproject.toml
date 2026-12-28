@@ -1,0 +1,6 @@
+[tool.slimify]
+level = "comments"
+docstrings = "trim"
+keep = ["greetings/tests/public/*"]
+remove = ["greetings/words.json"]
+max-size = "500kB"

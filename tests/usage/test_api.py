@@ -1,0 +1,65 @@
+"""Examples for the page about Python."""
+
+from pathlib import Path
+
+import pytest
+
+from tests.usage.files import prepare
+
+
+@pytest.fixture(autouse=True)
+def _project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    prepare(tmp_path)
+    monkeypatch.chdir(tmp_path)
+
+
+def test_slim() -> None:
+    """Write a smaller wheel."""
+    # --8<-- [start:slim]
+    from slimify.settings import Docstrings, Level, Settings
+    from slimify.slimming import slim_wheel
+
+    settings = Settings(level=Level.COMMENTS, docstrings=Docstrings.TRIM)
+    report = slim_wheel("dist/greetings-1.0-py3-none-any.whl", "slimmed", settings)
+
+    print(f"{report.savings_percent:.0f}% smaller")
+    for file in report.removed:
+        print(file.path, file.category)
+    # --8<-- [end:slim]
+    assert report.savings_percent > 10
+    assert Path("slimmed/greetings-1.0-py3-none-any.whl").exists()
+
+
+def test_inspect() -> None:
+    """List unnecessary files."""
+    # --8<-- [start:inspect]
+    from slimify.inspection import inspect_wheel
+
+    report = inspect_wheel("dist/greetings-1.0-py3-none-any.whl")
+    tests = [file.path for file in report.flagged if file.category == "tests"]
+    # --8<-- [end:inspect]
+    assert len(tests) == 3
+
+
+def test_verify() -> None:
+    """Compare two wheels."""
+    # --8<-- [start:verify]
+    from slimify.slimming import slim_wheel
+    from slimify.verification import verify_wheel
+
+    wheel = "dist/greetings-1.0-py3-none-any.whl"
+    report = slim_wheel(wheel, "slimmed")
+    assert report.output is not None
+    result = verify_wheel(wheel, report.output)
+    assert not result.differences
+    # --8<-- [end:verify]
+
+
+def test_load_settings() -> None:
+    """Read the settings of the project."""
+    # --8<-- [start:settings]
+    from slimify.settings import load_settings
+
+    settings = load_settings({"level": "comments"})
+    # --8<-- [end:settings]
+    assert settings.level == "comments"
