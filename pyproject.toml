@@ -16,7 +16,7 @@ readme = "README.md"
 license = "MIT"
 dynamic = ["version"]
 
-requires-python = ">=3.12"
+requires-python = ">=3.11"
 dependencies = []
 
 [project.scripts]
@@ -48,3 +48,8 @@ layers = [
     "tests",   # Tests are allowed to import the caspr module
     "slimify", # But not the other way around
 ]
+
+[tool.pytest.ini_options]
+addopts = "--strict-markers"
+testpaths = ["src", "tests"]
+markers = ["network: downloads packages from PyPI"]

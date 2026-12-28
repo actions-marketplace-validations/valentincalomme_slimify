@@ -14,6 +14,8 @@ class Category(enum.StrEnum):
     SOURCES = "sources"
     BYTECODE = "bytecode"
     LEFTOVERS = "leftovers"
+    CHOSEN = "chosen"
+    """The user asked to remove it."""
 
 
 TEST_DIRECTORIES = frozenset({"test", "tests"})
