@@ -1,5 +1,26 @@
 site_name: Slimify
 nav:
   - Home: index.md
+  - Slim a wheel: slimming.md
+  - Configuration: configuration.md
+  - Check wheels in CI: ci.md
+  - Make a badge: badge.md
+  - Use it from Python: python.md
+  - How it stays safe: safety.md
+  - Command reference: reference.md
+  - Ideas: ideas.md
 theme:
   name: material
+markdown_extensions:
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.snippets:
+      # The examples come from the tests, so they are known to work.
+      base_path: ["."]
+      check_paths: true
+      dedent_subsections: true
+validation:
+  links:
+    anchors: warn

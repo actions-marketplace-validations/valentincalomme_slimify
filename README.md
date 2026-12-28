@@ -1,40 +1,84 @@
 # Slimify
 
-Python Build Slimmer: Only What You Need.
+Keep Python wheels tidy and small.
 
-## Inspect a wheel
+Wheels often hold files that their users never need, such as tests, C sources and development leftovers. Slimify finds them, and writes a smaller wheel without them. If you want to go further, it can also remove comments, and trim or remove docstrings.
 
-Point slimify at a wheel you built. It lists the files that look unnecessary and estimates how much smaller the wheel would be without them. The wheel is not changed.
+## Install
 
-```console
-$ slimify inspect dist/networkx-3.7-py3-none-any.whl
-networkx-3.7-py3-none-any.whl (2.1 MB)
+Slimify has not been released on PyPI yet. Install it from GitHub, with Python 3.11 or later. It has no dependencies.
 
-Tests: 307 files, 998.6 kB
-   138.1 kB  networkx/drawing/tests/baseline/test_display_complex.png
-    86.1 kB  networkx/algorithms/flow/tests/wlm3.gpickle.bz2
-    ...
-   528.9 kB  in 297 more (use --all to list them)
-
-Not counted: 2 files with such a name that the package itself seems to use.
-
-Without 307 files, the wheel would be about 998.6 kB (46.6%) smaller.
+```bash
+uv tool install git+https://github.com/valentincalomme/slimify
 ```
 
-You can pass several wheels at once. Use `--all` to list every file, or `--json` for a report that other tools can read. The exit code is 0, also when files are found, and 2 when a wheel can't be read.
+## Quick start
 
-### What it looks for
+Look at what a wheel could do without:
 
-| Category | Examples |
-| --- | --- |
-| `tests` | `tests/`, `test/`, `conftest.py`, and `test_*.py` files that define tests |
-| `docs` | `docs/`, `examples/`, `benchmarks/`, `README.md` |
-| `sources` | `.c`, `.cpp`, `.pyx` and similar, but not headers or `.pxd` files |
-| `bytecode` | `__pycache__/`, and `.pyc` files next to their `.py` file |
-| `leftovers` | `.gitignore`, `setup.py`, `pyproject.toml`, `.DS_Store` |
+```console
+$ slimify inspect dist/greetings-1.0-py3-none-any.whl
+greetings-1.0-py3-none-any.whl (4.9 kB)
 
-### What it leaves alone
+Tests: 3 files, 2.2 kB
+     1.7 kB  greetings/tests/names.csv
+      348 B  greetings/tests/test_core.py
+      132 B  greetings/tests/__init__.py
 
-A name alone can mislead: `django.test` is part of Django's public API. So slimify reads the code with `ast`, follows the imports from the rest of the package and from its entry points, and does not count the files it reaches. It also leaves out most files whose name appears in a string in the code, because the package may open them.
+Without 3 files, the wheel would be about 2.2 kB (44.0%) smaller.
+```
 
-This is still an estimate. Slimify can't see imports in compiled code, names that are put together at runtime, or other packages that use your tests. Check the list before you exclude files.
+Then write the smaller wheel:
+
+```console
+$ slimify slim dist/*.whl -o slimmed
+greetings-1.0-py3-none-any.whl (4.9 kB)
+
+Removed 3 files:
+  greetings/tests/names.csv
+  greetings/tests/test_core.py
+  greetings/tests/__init__.py
+
+Now 2.6 kB, 46.3% smaller.
+Written to slimmed/greetings-1.0-py3-none-any.whl
+```
+
+Add `--dry-run` instead of `-o slimmed` to see the same report without writing anything.
+
+## Features
+
+- `slimify inspect` lists unnecessary files and what they cost.
+- `slimify slim` writes smaller wheels. By default it only removes files. With `--level comments` it removes comments too, and with `--docstrings trim` or `--docstrings remove` it shortens docstrings.
+- `slimify check` fails when a wheel holds unnecessary files or is too large, for use in CI.
+- `slimify verify` imports every module of the old and the new wheel, and reports differences.
+- `slimify badge` makes a badge that shows how much smaller your wheel is.
+- Settings come from options, environment variables, `slimify.toml`, `.slimify.toml` or `pyproject.toml`.
+
+## What to expect
+
+These are the savings on wheels from PyPI, measured on 28 December 2026.
+
+| Wheel | Files only (default) | Comments too | Docstrings trimmed too | Docstrings removed too |
+| --- | --- | --- | --- | --- |
+| networkx 3.7 | 47.5% | 52.7% | 59.3% | 79.4% |
+| jsonschema 4.26.0 | 55.3% | 57.9% | 61.1% | 67.1% |
+| numpy 2.6.0 | 12.0% | 12.5% | 13.3% | 15.2% |
+| click 8.5.1 | 0% | 14.4% | 22.5% | 47.8% |
+| requests 2.34.2 | 0% | 15.2% | 20.7% | 37.7% |
+| rich 15.0.0 | 0% | 4.7% | 12.6% | 19.1% |
+
+Changing docstrings is not safe for every package. For example, `import numpy.ma` stops working without them. `slimify verify` finds such problems.
+
+## Documentation
+
+- [Slim a wheel](https://github.com/valentincalomme/slimify/blob/main/docs/slimming.md)
+- [Configuration](https://github.com/valentincalomme/slimify/blob/main/docs/configuration.md)
+- [Check wheels in CI](https://github.com/valentincalomme/slimify/blob/main/docs/ci.md)
+- [Make a badge](https://github.com/valentincalomme/slimify/blob/main/docs/badge.md)
+- [Use it from Python](https://github.com/valentincalomme/slimify/blob/main/docs/python.md)
+- [How it stays safe](https://github.com/valentincalomme/slimify/blob/main/docs/safety.md)
+- [Command reference](https://github.com/valentincalomme/slimify/blob/main/docs/reference.md)
+
+## License
+
+[MIT](https://github.com/valentincalomme/slimify/blob/main/LICENSE)
