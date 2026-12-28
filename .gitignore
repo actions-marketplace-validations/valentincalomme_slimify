@@ -13,6 +13,7 @@
 
 # Root folder files
 !/.pre-commit-config.yaml
+!/CHANGELOG.md
 !/LICENSE
 !/Makefile
 !/mkdocs.yml
@@ -23,6 +24,7 @@
 
 # Any python file in a source folder
 !/**/src/**/*.py
+!/**/src/**/py.typed
 !/tests/**/*.py
 
 # Documentation

@@ -1,0 +1,24 @@
+"""Shared fixtures."""
+
+import zipfile
+from collections.abc import Callable, Mapping
+from pathlib import Path
+
+import pytest
+
+MakeWheel = Callable[[Mapping[str, str]], Path]
+
+
+@pytest.fixture
+def make_wheel(tmp_path: Path) -> MakeWheel:
+    """Return a function that builds a wheel from a mapping of paths to contents."""
+
+    def make(files: Mapping[str, str]) -> Path:
+        wheel = tmp_path / "demo-1.0-py3-none-any.whl"
+        with zipfile.ZipFile(wheel, "w", zipfile.ZIP_DEFLATED) as archive:
+            for path, content in files.items():
+                archive.writestr(path, content)
+            archive.writestr("demo-1.0.dist-info/METADATA", "Name: demo\n")
+        return wheel
+
+    return make
