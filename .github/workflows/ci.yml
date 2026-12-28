@@ -13,6 +13,8 @@ on:
 jobs:
   ci:
     strategy:
+      # One failure should not hide the others
+      fail-fast: false
       matrix:
         os:
           - macos
