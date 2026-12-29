@@ -12,7 +12,7 @@ A smaller wheel is only worth it if it does the same. This is what slimify does 
 
 - `RECORD`, the list of files and hashes in a wheel, is updated to match.
 - Metadata, licences in the metadata, headers, scripts and type stubs are left alone.
-- Order, timestamps and permissions stay the same, so the same input gives the same wheel.
+- Order, timestamps and permissions stay the same, so the same input gives the same wheel. Another version of Python can compress a little differently, which changes the bytes of the wheel but not the files in it.
 - The new wheel appears in one step. If something goes wrong, the original is still there.
 
 ## In the tests of slimify
