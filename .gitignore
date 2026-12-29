@@ -40,5 +40,8 @@
 !/tests/usage/stubs/*.toml
 !/tests/usage/stubs/*.txt
 
+# Changes for the next release
+!/changes/*.md
+
 # Documentation
 !/docs/**/*.md

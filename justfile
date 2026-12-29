@@ -36,7 +36,7 @@ check: lint typecheck test
 
 # Run what CI runs, except for the other systems and Python versions
 [group("check")]
-ci: check docs build
+ci: check changes docs build
 
 # Run the linters
 [group("check")]
@@ -103,6 +103,16 @@ serve-docs:
 build:
     uv build --clear
     uvx twine@7.0.0 check --strict dist/*
+
+# Describe a change for the changelog, such as `just change added 12` for pull request 12
+[group("release")]
+change type pull="+":
+    uv run towncrier create {{ pull }}.{{ type }}.md
+
+# Show what the changelog will say about the next release
+[group("release")]
+changes:
+    uv run towncrier build --draft --version next
 
 # Set the version and date the changelog, such as `just release 0.1.0`. Publishes nothing.
 [group("release")]

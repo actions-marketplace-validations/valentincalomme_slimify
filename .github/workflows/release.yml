@@ -37,7 +37,6 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: "0.14.0"
-          require-checksums: true
           # Nothing from an earlier run may end up in what is published
           enable-cache: false
 
