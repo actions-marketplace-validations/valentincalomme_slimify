@@ -23,8 +23,8 @@ from slimify.inspection import (
 from slimify.makeup import Kind, Makeup, measure_wheel
 from slimify.settings import (
     KEYS,
+    Comments,
     Docstrings,
-    Level,
     Settings,
     SettingsError,
     load_settings,
@@ -106,15 +106,17 @@ def build_parser() -> argparse.ArgumentParser:
     code = argparse.ArgumentParser(add_help=False, parents=[files])
     group = code.add_argument_group("settings for code")
     group.add_argument(
-        "--level",
-        choices=[level.value for level in Level],
-        help="what to remove: only unnecessary files (the default), or comments too",
+        "--comments",
+        metavar="KINDS",
+        help=f"comments to remove, separated by commas: {', '.join(Comments)}, or "
+        "patterns such as '# region*'; licence notices always stay",
     )
     group.add_argument(
         "--docstrings",
-        choices=[choice.value for choice in Docstrings],
-        help="keep docstrings (the default), trim sections such as Args and Returns, "
-        "or remove them",
+        metavar="PARTS",
+        help="parts of docstrings to remove, separated by commas: "
+        f"{', '.join(Docstrings)}; put a scope in front to remove them from some "
+        "docstrings only, as in 'sections,private:all'",
     )
 
     inspect = commands.add_parser(

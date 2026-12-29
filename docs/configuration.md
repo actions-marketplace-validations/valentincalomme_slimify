@@ -31,18 +31,18 @@ A key or value that slimify doesn't know is an error, so a typing mistake never 
 --8<-- "tests/usage/environment.console"
 ```
 
-Separate patterns with commas, as in `SLIMIFY_KEEP="greetings/tests/*,greetings/docs"`.
+Separate values with commas, as in `SLIMIFY_KEEP="greetings/tests/*,greetings/docs"`.
 
 ## All settings
 
 | Key | Variable | Values | Default |
 | --- | --- | --- | --- |
-| `level` | `SLIMIFY_LEVEL` | `files` or `comments` | `files` |
-| `docstrings` | `SLIMIFY_DOCSTRINGS` | `keep`, `trim` or `remove` | `keep` |
+| `comments` | `SLIMIFY_COMMENTS` | `directives`, `todos`, `all`, or patterns that start with `#` | none |
+| `docstrings` | `SLIMIFY_DOCSTRINGS` | `sections`, `doctests`, `details` or `all`, if you like with a scope as in `private:all` | none |
 | `keep` | `SLIMIFY_KEEP` | patterns of files to leave alone | none |
 | `remove` | `SLIMIFY_REMOVE` | patterns of extra files to remove | none |
 | `max-size` | `SLIMIFY_MAX_SIZE` | a size such as `500kB` or `2MB`, for `slimify check` | no limit |
 
-[Slim a wheel](slimming.md) explains the first four, and [Check wheels in CI](ci.md) the last.
+[Slim a wheel](slimming.md) explains all but the last, and [Limit the size](limits.md) explains `max-size`.
 
-A list of patterns replaces the list from a lower place, it does not add to it.
+A list replaces the list from a lower place, it does not add to it. Use `none` to empty one, as in `--comments none`. In a file, a list with one value can also be written as text, as in `comments = "all"`.

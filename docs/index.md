@@ -14,7 +14,7 @@ uv tool install git+https://github.com/valentincalomme/slimify
 
 ## Quick start
 
-Look at what a wheel could do without. The wheel is not changed.
+Look at what a wheel is made of, and what it could do without. The wheel is not changed.
 
 ```console
 --8<-- "tests/usage/inspect.console"
@@ -30,9 +30,11 @@ The new wheel installs like the old one.
 
 ## Where to go next
 
+- [See what a wheel is made of](makeup.md) explains the report of `slimify inspect`.
 - [Slim a wheel](slimming.md) explains what is removed, and how to go further than files.
 - [Configuration](configuration.md) shows how to keep settings in your project.
-- [Check wheels in CI](ci.md) stops unnecessary files before they are published.
+- [Limit the size](limits.md) stops wheels that are too large, with a GitHub Action or a hook.
+- [Compare two wheels](verify.md) finds out whether the smaller one still works.
 - [Make a badge](badge.md) shows the world how much you saved.
 - [Use it from Python](python.md) is for your own build scripts.
 - [How it stays safe](safety.md) describes the checks, and what slimify can't know.

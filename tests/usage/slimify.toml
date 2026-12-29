@@ -1,5 +1,5 @@
-level = "comments"
-docstrings = "trim"
+comments = ["directives", "todos"]
+docstrings = ["sections", "private:all", "init-modules:all"]
 keep = ["greetings/tests/public/*"]
 remove = ["greetings/words.json"]
 max-size = "500kB"

@@ -6,12 +6,14 @@ The exit code is 0 when a command succeeds and 2 when something is wrong, such a
 
 ## `slimify inspect`
 
-List the unnecessary files in wheels, and estimate the savings. The exit code is 0, also when files are found.
+Show what wheels are made of, list the unnecessary files, and estimate the savings. The exit code is 0, also when files are found.
 
 `slimify inspect [options] WHEEL...`
 
 | Option | Meaning |
 | --- | --- |
+| `--build` | build the wheel of the project in the current directory, and use that |
+| `--markdown` | print what the wheels are made of as Markdown tables |
 | `--keep PATTERN` | leave these files alone, can be repeated |
 | `--remove PATTERN` | count these files too, can be repeated |
 | `--config FILE` | read settings from this file |
@@ -31,8 +33,8 @@ One of `-o`, `--in-place` and `--dry-run` is needed.
 | `-o DIRECTORY`, `--output DIRECTORY` | where to write the new wheels |
 | `--in-place` | replace the wheels |
 | `--dry-run` | show what would change, without writing anything |
-| `--level LEVEL` | `files` (default) or `comments` |
-| `--docstrings CHOICE` | `keep` (default), `trim` or `remove` |
+| `--comments KINDS` | comments to remove: `directives`, `todos`, `all`, or patterns |
+| `--docstrings PARTS` | parts of docstrings to remove: `sections`, `doctests`, `details` or `all`, if you like with a [scope](slimming.md#choose-whose-docstrings) as in `private:all` |
 | `--keep PATTERN` | leave these files alone, can be repeated |
 | `--remove PATTERN` | remove these files too, can be repeated |
 | `--config FILE` | read settings from this file |
@@ -47,6 +49,7 @@ Exit with 1 if a wheel holds unnecessary files, or is too large.
 
 | Option | Meaning |
 | --- | --- |
+| `--build` | build the wheel of the project in the current directory, and use that |
 | `--max-size SIZE` | the largest size allowed, such as `500kB` or `2MB` |
 | `--keep PATTERN` | allow these files, can be repeated |
 | `--remove PATTERN` | don't allow these files either, can be repeated |
@@ -72,8 +75,8 @@ Without the slimmed wheel, slimify works out its size with your settings.
 | --- | --- |
 | `--format FORMAT` | `markdown` (default) or `json` |
 | `-o FILE`, `--output FILE` | write the badge to a file |
-| `--level LEVEL` | `files` (default) or `comments` |
-| `--docstrings CHOICE` | `keep` (default), `trim` or `remove` |
+| `--comments KINDS` | comments to remove: `directives`, `todos`, `all`, or patterns |
+| `--docstrings PARTS` | parts of docstrings to remove: `sections`, `doctests`, `details` or `all`, if you like with a [scope](slimming.md#choose-whose-docstrings) as in `private:all` |
 | `--keep PATTERN` | leave these files alone, can be repeated |
 | `--remove PATTERN` | remove these files too, can be repeated |
 | `--config FILE` | read settings from this file |

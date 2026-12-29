@@ -1,9 +1,11 @@
 site_name: Slimify
 nav:
   - Home: index.md
+  - See what a wheel is made of: makeup.md
   - Slim a wheel: slimming.md
   - Configuration: configuration.md
-  - Check wheels in CI: ci.md
+  - Limit the size: limits.md
+  - Compare two wheels: verify.md
   - Make a badge: badge.md
   - Use it from Python: python.md
   - How it stays safe: safety.md

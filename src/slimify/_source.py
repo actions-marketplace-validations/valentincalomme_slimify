@@ -9,15 +9,29 @@ import io
 import re
 import tokenize
 import warnings
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
+from fnmatch import fnmatchcase
+from pathlib import PurePosixPath
 
 from slimify._references import parse
 from slimify._trim import trim_docstring
-from slimify.settings import Docstrings
+from slimify.settings import Comments, Docstrings, Settings
 
 CODING = re.compile(r"^[ \t\f]*#.*?coding[:=]")
 LICENCE = re.compile(r"copyright|licen[cs]e|spdx-|\(c\)\s*\d{4}|©", re.IGNORECASE)
 DIRECTIVE = re.compile(r"#\s*slimify:\s*(keep|skip-file)\b")
+TODO = re.compile(r"#[\s:!-]*(todo|fixme|xxx|hack)\b", re.IGNORECASE)
+# A line that belongs to the TODO above it is indented further.
+CONTINUATION = re.compile(r"#(\s{2,}|\t)\S")
+TOOL = re.compile(
+    r"#+[:!]?\s*("
+    r"type:\s*ignore\b|noqa\b|nosec\b|nosemgrep\b|noinspection\b|pragma:|"
+    r"(ruff|flake8|isort|yapf|fmt|black|pylint|pyright|pyre|mypy|ty|bandit|"
+    r"coverage|cspell|codespell|autopep8|pyrefly|vulture|pytype)\s*:|"
+    r"(pyre-(ignore|fixme|strict|unsafe)|cspell|spellchecker|codespell)\b|"
+    r"(fmt|yapf):\s*(on|off|skip)\b)",
+    re.IGNORECASE,
+)
 # Click and Typer show the docstrings of these functions as help.
 COMMAND_DECORATORS = frozenset({"callback", "command", "group"})
 
@@ -28,12 +42,16 @@ class CannotSlimError(Exception):
     """The source can't be changed safely, so it has to stay as it is."""
 
 
-def slim_source(source: bytes, *, comments: bool, docstrings: Docstrings) -> bytes:
-    """Return the source without comments, docstrings or both.
+def slim_source(
+    source: bytes, settings: Settings, path: PurePosixPath = PurePosixPath()
+) -> bytes:
+    """Return the source without the comments and docstrings that have to go.
+
+    `path` is where the module is installed, which tells what kind of module it is.
 
     Raises `CannotSlimError` if the result would not be the same program.
 
-    >>> slim_source(b"x = 1  # one", comments=True, docstrings=Docstrings.KEEP)
+    >>> slim_source(b"x = 1  # one", Settings(comments=("all",)))
     b'x = 1'
     """
     tree = parse(source)
@@ -56,12 +74,11 @@ def slim_source(source: bytes, *, comments: bool, docstrings: Docstrings) -> byt
         if "skip-file" in directives.values():
             return source
 
-        if comments:
-            _remove_comments(lines, found, kept=set(directives))
-        if docstrings is not Docstrings.KEEP:
-            _edit_docstrings(lines, tree, docstrings, protected=set(directives))
+        _remove_comments(lines, found, settings.comments, kept=set(directives))
+        if settings.docstrings:
+            _edit_docstrings(lines, tree, settings, path, protected=set(directives))
         result = "\n".join(lines).encode(encoding)
-        if not is_same_program(source, result, docstrings=docstrings):
+        if not is_same_program(source, result, docstrings=bool(settings.docstrings)):
             msg = "the result would not be the same program"
             raise CannotSlimError(msg)
     except (SyntaxError, tokenize.TokenError, UnicodeError, RecursionError) as error:
@@ -102,15 +119,15 @@ def split_source(source: bytes) -> tuple[bytes, bytes, bytes] | None:
         return None
 
 
-def is_same_program(before: bytes, after: bytes, *, docstrings: Docstrings) -> bool:
+def is_same_program(before: bytes, after: bytes, *, docstrings: bool) -> bool:
     """Tell whether two sources have the same syntax tree, on the same lines.
 
-    Differences in docstrings are ignored, unless `docstrings` says to keep them.
+    With `docstrings`, differences in those are ignored.
     """
     old, new = parse(before), parse(after)
     if old is None or new is None:
         return False
-    if docstrings is Docstrings.KEEP:
+    if not docstrings:
         return ast.dump(old, include_attributes=True) == ast.dump(
             new, include_attributes=True
         )
@@ -135,9 +152,14 @@ def _find_comments(text: str) -> Iterator[tuple[int, int]]:
 
 
 def _remove_comments(
-    lines: list[str], found: list[tuple[int, int]], kept: set[int]
+    lines: list[str],
+    found: list[tuple[int, int]],
+    comments: Collection[str],
+    kept: set[int],
 ) -> None:
     kept = kept | _licence_lines(lines, found)
+    if Comments.ALL not in comments:
+        found = _choose_comments(lines, found, comments)
     for number, column in found:
         line = lines[number - 1]
         if (
@@ -148,6 +170,31 @@ def _remove_comments(
             continue
         ending = "\r" if line.endswith("\r") else ""
         lines[number - 1] = line[:column].rstrip() + ending
+
+
+def _choose_comments(
+    lines: list[str], found: list[tuple[int, int]], comments: Collection[str]
+) -> list[tuple[int, int]]:
+    """Return the line and column from which each of these comments has to go."""
+    patterns = [pattern for pattern in comments if pattern.startswith("#")]
+    chosen: list[tuple[int, int]] = []
+    todo = None
+    for number, column in found:
+        text = lines[number - 1][column:].rstrip()
+        # Only a comment on its own line can go on with the TODO above it.
+        alone = not lines[number - 1][:column].strip()
+        continues = todo == number - 1 and alone and CONTINUATION.match(text)
+        is_todo = bool(TODO.match(text) or continues)
+        if is_todo:
+            todo = number
+        if (is_todo and Comments.TODOS in comments) or any(
+            fnmatchcase(text, pattern) for pattern in patterns
+        ):
+            chosen.append((number, column))
+        elif Comments.DIRECTIVES in comments and (tool := TOOL.search(text)):
+            # In "# why  # noqa" the explanation is for people, so it stays.
+            chosen.append((number, column + tool.start()))
+    return chosen
 
 
 def _licence_lines(lines: list[str], found: list[tuple[int, int]]) -> set[int]:
@@ -181,8 +228,13 @@ def _licence_lines(lines: list[str], found: list[tuple[int, int]]) -> set[int]:
 
 
 def _edit_docstrings(
-    lines: list[str], tree: ast.Module, docstrings: Docstrings, protected: set[int]
+    lines: list[str],
+    tree: ast.Module,
+    settings: Settings,
+    path: PurePosixPath,
+    protected: set[int],
 ) -> None:
+    scopes = _find_scopes(tree, path)
     uses_own_docstring = any(
         isinstance(node, ast.Name) and node.id == "__doc__" for node in ast.walk(tree)
     )
@@ -197,15 +249,16 @@ def _edit_docstrings(
                 continue
         if protected & {docstring.lineno, docstring.end_lineno}:
             continue
-        edits.append((docstring, _can_be_cut(node)))
+        if parts := settings.docstring_parts(scopes[node]):
+            edits.append((docstring, parts, _can_be_cut(node)))
 
     # From the end, so that an edit doesn't move the ones that are still to come.
-    for docstring, can_be_cut in sorted(edits, key=lambda edit: -edit[0].lineno):
-        _edit_docstring(lines, docstring, docstrings, can_be_cut=can_be_cut)
+    for docstring, parts, can_be_cut in sorted(edits, key=lambda e: -e[0].lineno):
+        _edit_docstring(lines, docstring, parts, can_be_cut=can_be_cut)
 
 
 def _edit_docstring(
-    lines: list[str], docstring: ast.stmt, docstrings: Docstrings, *, can_be_cut: bool
+    lines: list[str], docstring: ast.stmt, parts: Collection[str], *, can_be_cut: bool
 ) -> None:
     first, last = docstring.lineno - 1, (docstring.end_lineno or 0) - 1
     crlf = lines[first].endswith("\r")
@@ -217,8 +270,8 @@ def _edit_docstring(
 
     # Nothing else than a comment may follow, or the next statement would move.
     alone = not after.strip() or after.lstrip().startswith("#")
-    if docstrings is Docstrings.TRIM:
-        replacement = trim_docstring(literal) if alone else literal
+    if Docstrings.ALL not in parts:
+        replacement = trim_docstring(literal, parts) if alone else literal
     elif alone and can_be_cut and not before.strip():
         replacement, after = "", after.lstrip()
     else:
@@ -240,6 +293,47 @@ def _documented_nodes(tree: ast.Module) -> Iterator[Documented]:
     for node in ast.walk(tree):
         if isinstance(node, Documented):
             yield node
+
+
+def _find_scopes(tree: ast.Module, path: PurePosixPath) -> dict[ast.AST, set[str]]:
+    """Return for each item with a docstring what kind it is, and who can see it."""
+    scopes: dict[ast.AST, set[str]] = {}
+
+    def add(node: ast.AST, kind: str, *, private: bool) -> None:
+        access = "private" if private else "public"
+        scopes[node] = {kind, access, f"{access}-{kind}"}
+
+    def visit(node: ast.AST, *, parent: ast.AST, hidden: bool) -> None:
+        for child in ast.iter_child_nodes(node):
+            if not isinstance(
+                child, ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef
+            ):
+                visit(child, parent=parent, hidden=hidden)
+                continue
+            private = hidden or _is_private(child.name)
+            is_class = isinstance(child, ast.ClassDef)
+            is_method = not is_class and isinstance(parent, ast.ClassDef)
+            kind = "classes" if is_class else "methods" if is_method else "functions"
+            add(child, kind, private=private)
+            if is_method and _is_magic(child.name):
+                scopes[child] |= {"magic", "magic-methods"}
+            # What is inside a function can't be reached from outside.
+            visit(child, parent=child, hidden=private or not is_class)
+
+    names = (*path.parts[:-1], path.stem)
+    add(tree, "modules", private=any(map(_is_private, names)))
+    if names[-1:] == ("__init__",):
+        scopes[tree].add("init-modules")
+    visit(tree, parent=tree, hidden=False)
+    return scopes
+
+
+def _is_magic(name: str) -> bool:
+    return name.startswith("__") and name.endswith("__")
+
+
+def _is_private(name: str) -> bool:
+    return name.startswith("_") and not _is_magic(name)
 
 
 def _is_string(node: ast.stmt) -> bool:

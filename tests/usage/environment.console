@@ -1,4 +1,4 @@
-$ SLIMIFY_LEVEL=comments SLIMIFY_DOCSTRINGS=trim slimify slim dist/*.whl -o slimmed
+$ SLIMIFY_COMMENTS=directives,todos SLIMIFY_DOCSTRINGS=sections slimify slim dist/*.whl -o slimmed
 greetings-1.0-py3-none-any.whl (4.9 kB)
 
 Removed 3 files:
@@ -6,7 +6,7 @@ Removed 3 files:
   greetings/tests/test_core.py
   greetings/tests/__init__.py
 
-Shortened 2 files by 390 B before compression.
+Shortened 1 file by 216 B before compression.
 
-Now 2.5 kB, 50.0% smaller.
+Now 2.6 kB, 47.9% smaller.
 Written to slimmed/greetings-1.0-py3-none-any.whl

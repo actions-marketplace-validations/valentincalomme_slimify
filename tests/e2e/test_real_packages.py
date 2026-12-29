@@ -10,7 +10,7 @@ from xml.etree import ElementTree
 
 import pytest
 
-from slimify.settings import Docstrings, Level, Settings
+from slimify.settings import Settings
 from slimify.slimming import slim_wheel
 from slimify.verification import verify_wheel
 from tests.e2e.conftest import Environment, run_python
@@ -121,7 +121,7 @@ def test_own_tests_give_the_same_result(
 ) -> None:
     """With everything removed that slimify can remove, each test does the same."""
     wheel = download(package.wheel, tmp_path)
-    settings = Settings(level=Level.COMMENTS, docstrings=Docstrings.REMOVE)
+    settings = Settings(comments=("all",), docstrings=("all",))
     report = slim_wheel(wheel, tmp_path / "slimmed", settings)
     assert report.output is not None
     assert report.savings_percent > 10

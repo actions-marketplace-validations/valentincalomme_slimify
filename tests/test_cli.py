@@ -118,7 +118,7 @@ def test_slim_does_not_replace_by_accident(
 
 def test_slim_json(wheel: str, capsys: pytest.CaptureFixture[str]) -> None:
     """The JSON report is complete."""
-    assert main(["slim", wheel, "-o", "out", "--level", "comments", "--json"]) == 0
+    assert main(["slim", wheel, "-o", "out", "--comments", "all", "--json"]) == 0
     [report] = json.loads(capsys.readouterr().out)
     assert Path(report["output"]).stat().st_size == report["new_size"]
     assert report["savings"] == report["size"] - report["new_size"] > 0
@@ -137,7 +137,7 @@ def test_slim_reports_what_it_left_alone(capsys: pytest.CaptureFixture[str]) -> 
             "greetings/odd.py": "print(len.__doc__)",
         }
         wheel = str(build_wheel(Path(directory), extra))
-        assert main(["slim", wheel, "--dry-run", "--docstrings", "remove"]) == 0
+        assert main(["slim", wheel, "--dry-run", "--docstrings", "all"]) == 0
     output = capsys.readouterr().out
     assert "greetings/old.py: this Python version can't parse it" in output
     assert "compare the wheels with verify:\n  greetings/odd.py" in output

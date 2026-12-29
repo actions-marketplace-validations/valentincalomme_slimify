@@ -19,7 +19,7 @@ A smaller wheel is only worth it if it does the same. This is what slimify does 
 
 - Every kind of comment and docstring has its own test, with the code before and after.
 - The standard library of Python is slimmed, and has to stay the same program.
-- An example wheel is slimmed with every combination of settings and installed with pip. Its commands, tracebacks and tests have to give the same result.
+- An example wheel is slimmed with six combinations of settings and installed with pip. Its commands, tracebacks and tests have to give the same result.
 - The test suites of click, more-itertools and tabulate run against their slimmed wheels, and each test has to give the same result as with the original.
 - Slimify slims itself. The slimmed copy has to pass the same tests, and has to turn the original wheel of slimify into the very same slimmed wheel.
 
@@ -27,5 +27,5 @@ A smaller wheel is only worth it if it does the same. This is what slimify does 
 
 - Whether other packages use your tests. Use `--keep` if they do.
 - Which modules compiled code imports, and names that are put together while running.
-- Which code reads docstrings. NumPy changes its own docstrings when it is imported, so `import numpy.ma` stops working without them. Compare wheels with [`slimify verify`](ci.md#compare-the-wheels) after changing docstrings.
+- Which code reads docstrings. NumPy changes its own docstrings when it is imported, so `import numpy.ma` stops working without them. Compare wheels with [`slimify verify`](verify.md) after changing docstrings.
 - Whether a module is valid for another Python version than the one that slimify runs on. Newer syntax can't be parsed by an older Python, so such modules are left alone. Use the newest Python that you support.

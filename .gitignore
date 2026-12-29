@@ -31,7 +31,7 @@
 !/tests/**/*.py
 !/tests/usage/*.console
 !/tests/usage/*.toml
-!/tests/usage/docstrings/*.txt
+!/tests/usage/code/*.txt
 
 # Documentation
 !/docs/**/*.md

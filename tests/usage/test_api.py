@@ -16,10 +16,10 @@ def _project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 def test_slim() -> None:
     """Write a smaller wheel."""
     # --8<-- [start:slim]
-    from slimify.settings import Docstrings, Level, Settings
+    from slimify.settings import Settings
     from slimify.slimming import slim_wheel
 
-    settings = Settings(level=Level.COMMENTS, docstrings=Docstrings.TRIM)
+    settings = Settings(comments=("all",), docstrings=("sections",))
     report = slim_wheel("dist/greetings-1.0-py3-none-any.whl", "slimmed", settings)
 
     print(f"{report.savings_percent:.0f}% smaller")
@@ -60,6 +60,6 @@ def test_load_settings() -> None:
     # --8<-- [start:settings]
     from slimify.settings import load_settings
 
-    settings = load_settings({"level": "comments"})
+    settings = load_settings({"comments": "directives,todos"})
     # --8<-- [end:settings]
-    assert settings.level == "comments"
+    assert settings.comments == ("directives", "todos")
