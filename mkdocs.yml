@@ -6,6 +6,7 @@ nav:
   - Configuration: configuration.md
   - Limit the size: limits.md
   - Compare two wheels: verify.md
+  - Find what a package needs: diagnose.md
   - Make a badge: badge.md
   - Use it from Python: python.md
   - Write less code: concise.md

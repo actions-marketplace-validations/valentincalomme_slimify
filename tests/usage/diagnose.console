@@ -1,0 +1,14 @@
+$ slimify diagnose shell/*.whl --comments all --docstrings all -o slimmed
+greetings-1.0-py3-none-any.whl (5.2 kB)
+
+Tried to remove 3 files, 4 docstrings and the comments of 2 files.
+
+greetings/shell.py:5 needs 1 docstring:
+  greetings/core.py:17 greet
+Code: return function.__doc__.splitlines()[0]
+Problem: AttributeError: 'NoneType' object has no attribute 'splitlines'
+Tip: allow for a missing docstring there, for example with `x.__doc__ or ""`. Python has none with the option -OO either.
+
+Now 2.8 kB without the rest, 46.5% smaller.
+What is needed takes 159 B.
+Written to slimmed/greetings-1.0-py3-none-any.whl

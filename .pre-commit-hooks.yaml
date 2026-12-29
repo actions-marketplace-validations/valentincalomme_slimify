@@ -3,7 +3,7 @@
   description: Builds the wheel, and fails if it is untidy or larger than max-size.
   entry: slimify check --build
   language: python
-  additional_dependencies: [build]
+  additional_dependencies: [build, pip]
   pass_filenames: false
   always_run: true
   # Building takes a while, so not at every commit.

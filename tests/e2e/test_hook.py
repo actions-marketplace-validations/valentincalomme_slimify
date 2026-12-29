@@ -1,4 +1,4 @@
-"""Run the pre-commit hook on a project."""
+"""Run the hook on a project, with prek."""
 
 import random
 import shutil
@@ -56,13 +56,13 @@ def test_hook_builds_and_checks_the_wheel(
         run([*git, "commit", "--quiet", "--no-verify", "-m", "Start"])
 
     monkeypatch.chdir(project)
-    hook = ["try-repo", str(hooks), "slimify-check", "--hook-stage", "pre-push", "-v"]
-    command: list[str | Path] = [sys.executable, "-m", "pre_commit", *hook]
+    hook = ["try-repo", str(hooks), "slimify-check", "--stage", "pre-push", "-v"]
+    command: list[str | Path] = [sys.executable, "-m", "prek", *hook]
     home = str(tmp_path / "home")
-    output = run(command, PRE_COMMIT_HOME=home)
+    output = run(command, PREK_HOME=home)
     assert "greetings-1.0-" in output
     assert ": ok" in output
 
     (package / "data.bin").write_bytes(random.Random(0).randbytes(20_000))
-    output = run(command, check=False, PRE_COMMIT_HOME=home)
+    output = run(command, check=False, PREK_HOME=home)
     assert "over the limit of 10.0 kB" in output

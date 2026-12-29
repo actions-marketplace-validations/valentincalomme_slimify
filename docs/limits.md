@@ -17,6 +17,29 @@ max-size = "500kB"
 --8<-- "tests/usage/check.console"
 ```
 
+## Limit the total with dependencies
+
+`max-total-size` is a limit for the wheel and everything that gets installed with it:
+
+```console
+--8<-- "tests/usage/total.console"
+```
+
+You can leave out dependencies that you accept as they are, or count only some:
+
+```toml
+[tool.slimify]
+max-total-size = "2MB"
+exclude-dependencies = ["tables"]
+```
+
+- `exclude-dependencies` leaves out these packages, and what only they need.
+- `include-dependencies` counts only these packages, and everything that they need. What you exclude still doesn't count.
+
+The total can change without a change of yours, because it uses the newest versions that fit together. It also differs between systems and versions of Python, see [Count the dependencies too](makeup.md#count-the-dependencies-too). `--extras NAMES` adds the dependencies of extras.
+
+## Raise a limit
+
 When a wheel has to grow, raise the limit in the same change. That way it is a decision that someone can review.
 
 The exit code is 0 when all is well, 1 when a wheel fails, and 2 when something else is wrong, such as a file that can't be read.
@@ -36,6 +59,7 @@ It reads the settings of your project. These inputs are optional:
 | --- | --- |
 | `wheels` | The wheels to check, `dist/*.whl` by default |
 | `max-size` | The largest size allowed, instead of the one in your settings |
+| `max-total-size` | The same for the wheel and its dependencies together, counted for Python 3.13 on the system of the job |
 
 Slimify has no release yet, so use the full hash of a commit instead of `main` if you want to be sure that nothing changes.
 

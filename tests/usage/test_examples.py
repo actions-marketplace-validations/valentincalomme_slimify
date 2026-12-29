@@ -26,11 +26,16 @@ EXAMPLES = sorted(HERE.glob("*.console"))
 # Sizes differ a little between versions of the library that compresses.
 NUMBER = re.compile(r"\d+(?:\.\d+)?(?= k?B\b|%| in )")
 
+ENVIRONMENT = re.compile(r"Python 3\.\d+ on \w+ \w+")
+
 
 def run(command: str, capsys: pytest.CaptureFixture[str]) -> str:
     """Run a command such as `NAME=value slimify slim ...` and return its output."""
     words = shlex.split(command)
     with pytest.MonkeyPatch.context() as patch:
+        # The examples with dependencies use the packages that they come with.
+        patch.setenv("PIP_NO_INDEX", "1")
+        patch.setenv("PIP_FIND_LINKS", str(Path("packages").resolve()))
         while "=" in words[0]:
             patch.setenv(*words.pop(0).split("=", 1))
         assert words.pop(0) == "slimify"
@@ -41,6 +46,8 @@ def run(command: str, capsys: pytest.CaptureFixture[str]) -> str:
 
 def compare(shown: str, actual: str) -> None:
     """Compare output, and allow a small difference in sizes."""
+    # These examples depend on where they run.
+    shown, actual = (ENVIRONMENT.sub("here", text) for text in (shown, actual))
     assert re.sub(r" +", " ", NUMBER.sub("N", actual)) == re.sub(
         r" +", " ", NUMBER.sub("N", shown)
     )

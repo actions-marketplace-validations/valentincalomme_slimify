@@ -18,6 +18,48 @@ Add `--build` instead of a wheel to build the project in the current directory a
 
 Comments and docstrings count in full here, licences included. What `slimify slim` can save is a little less, because it keeps some of them.
 
+## Count the dependencies too
+
+A small wheel can still mean a large download, because of the packages that it needs. Add `--dependencies` to see them:
+
+```console
+--8<-- "tests/usage/dependencies.console"
+```
+
+- "Brings in" is the size of a dependency together with everything that it needs.
+- "Saves if dropped" leaves out what is needed for another reason too. Here, dropping `dates` saves nothing, because `payments` and `reports` need it as well.
+- Sizes are of the download, for the newest versions that fit together.
+
+Dependencies differ between systems and versions of Python. Slimify counts them for the ones that it runs on, so run it in each environment that you care about, for example in CI. Add `--extras NAMES` to count the dependencies of extras.
+
+This needs pip or uv, which looks up the packages in the index that it is set up for. Nothing is installed. A dependency that has no wheel is an error, since building one would run its code.
+
+### Why is a dependency so large?
+
+`--package` downloads a package and shows what it is made of:
+
+```console
+--8<-- "tests/usage/package.console"
+```
+
+These are common reasons, measured on 29 December 2026 for Python 3.13 on Linux:
+
+| Package | Size | What takes most of it |
+| --- | ---: | --- |
+| pyarrow 27.0.0 | 62.7 MB | 96% compiled code, with support for several cloud services |
+| botocore 1.45.9 | 17.7 MB | 97% data: descriptions of every AWS service |
+| numpy 2.6.0 | 16.4 MB | 79% compiled code, almost half of the wheel is one library for linear algebra |
+| pandas 3.1.2 | 12.0 MB | 52% compiled code, and 28% tests |
+| babel 2.19.0 | 11.0 MB | 98% data: languages and countries |
+| matplotlib 3.11.2 | 9.9 MB | 49% data, such as fonts |
+| pygments 2.21.1 | 1.3 MB | 83% code: hundreds of programming languages |
+
+Often most of it is there for everyone, while each user needs a small part.
+
+### Is it worth it?
+
+Small numbers are not everything: writing the code of a dependency yourself means that you maintain it. Look first at a large dependency that you use for something small, and at whether it can be an extra.
+
 ## For other tools
 
 `--json` prints the full report, with sizes in bytes and the installed size of each part. `--markdown` prints tables for a pull request or the summary of a CI run:

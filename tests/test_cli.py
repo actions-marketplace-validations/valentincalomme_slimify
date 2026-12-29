@@ -10,7 +10,7 @@ import pytest
 
 from slimify.cli import main
 from tests.conftest import MakeWheel
-from tests.demo import build_wheel
+from tests.demo import build_package, build_wheel
 
 FILES = {
     "demo/__init__.py": "",
@@ -220,3 +220,133 @@ def test_markdown_is_safe(capsys: pytest.CaptureFixture[str]) -> None:
         wheel = str(build_wheel(Path(directory), extra))
         assert main(["inspect", wheel, "--markdown"]) == 0
     assert r"| `greetings/a\|b'[x](y).bin` |" in capsys.readouterr().out
+
+
+NEEDS_ONE = {
+    "greetings/reader.py": "from greetings.core import greet as g\ng.__doc__[0]"
+}
+
+
+def test_diagnose(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """What is needed is grouped by what needs it, with a tip."""
+    many = "\n".join(f'def f{n}():\n    """Text {n}."""' for n in range(12))
+    reader = "from greetings import many\n[f(many) for f in [lambda m: 0]]\n"
+    reader += "for n in range(12): getattr(many, f'f{n}').__doc__[0]"
+    files = {"greetings/many.py": many, "greetings/reader.py": reader}
+    wheel = build_wheel(tmp_path, files)
+    assert main(["diagnose", str(wheel), "--docstrings", "all"]) == 0
+    output = capsys.readouterr().out
+    assert output.count("needs 12 docstrings:") == 1
+    assert "and 2 more (use --all to list them)" in output
+    assert "Tip: allow for a missing docstring" in output
+
+    arguments = ["diagnose", str(wheel), "--docstrings", "all", "--json"]
+    assert main(arguments) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert len(report["needs"]) == 12
+    assert report["needs"][0]["kind"] == "docstring"
+    assert report["needs"][0]["problem"]["path"] == "greetings/reader.py"
+
+
+def test_diagnose_errors(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """The original is never replaced, and one wheel is looked at."""
+    wheel = build_wheel(tmp_path, NEEDS_ONE)
+    before = wheel.read_bytes()
+    assert main(["diagnose", str(wheel), "-o", str(tmp_path)]) == 2
+    assert "would replace" in capsys.readouterr().err
+    assert wheel.read_bytes() == before
+    (tmp_path / "other.whl").write_bytes(before)
+    assert main(["diagnose", str(tmp_path / "*.whl")]) == 2
+    assert "matches 2 files" in capsys.readouterr().err
+    assert main(["diagnose", str(wheel), "--command", "exit 3"]) == 2
+    assert "with the original wheel too" in capsys.readouterr().err
+
+
+def test_diagnose_nothing(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """Nothing is needed, so everything can go."""
+    wheel = build_wheel(tmp_path, {"greetings/broken.py": "import not_installed"})
+    assert main(["diagnose", str(wheel), "--comments", "all"]) == 0
+    output = capsys.readouterr().out
+    assert "Nothing breaks." in output
+    assert "can't be imported here:\n  greetings.broken" in output
+
+
+def test_inspect_dependencies(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The dependencies are in every kind of output, but only when asked for."""
+    monkeypatch.setenv("PIP_NO_INDEX", "1")
+    monkeypatch.setenv("PIP_FIND_LINKS", str(tmp_path))
+    size = build_package(tmp_path, "other", 5000).stat().st_size
+    wheel = str(build_package(tmp_path, "app", 10, ["other; extra == 'more'"]))
+
+    assert main(["inspect", wheel, "--dependencies"]) == 0
+    assert "No dependencies, for Python 3" in capsys.readouterr().out
+
+    more = ["inspect", wheel, "--dependencies", "--extras", "more"]
+    assert main(more) == 0
+    assert "With 1 dependency, it is" in capsys.readouterr().out
+    assert main([*more, "--markdown"]) == 0
+    assert "| `other 1.0` | 5" in capsys.readouterr().out
+    assert main([*more, "--json"]) == 0
+    [report] = json.loads(capsys.readouterr().out)
+    assert report["dependencies"]["size"] == size
+    assert report["dependencies"]["packages"][0]["needed_by"] == ["app"]
+
+    assert main(["inspect", wheel, "--json"]) == 0
+    assert "dependencies" not in json.loads(capsys.readouterr().out)[0]
+    assert main(["inspect", wheel, "--extras", "more"]) == 2
+    assert "only makes sense with" in capsys.readouterr().err
+    assert main(["inspect", wheel, "--dependencies", "--extras", "nope"]) == 2
+    assert "no extra called 'nope'" in capsys.readouterr().err
+
+
+def test_check_total(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The total has its own limit, and some dependencies can be left out."""
+    monkeypatch.setenv("PIP_NO_INDEX", "1")
+    monkeypatch.setenv("PIP_FIND_LINKS", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+    build_package(tmp_path, "large", 9000)
+    build_package(tmp_path, "small", 10)
+    requires = ["large", "small; extra == 'more'"]
+    wheel = str(build_package(tmp_path, "app", 10, requires))
+    check = ["check", wheel, "--max-total-size", "5kB"]
+
+    assert main(check) == 1
+    output = capsys.readouterr().out
+    assert "over the total limit of 5.0 kB" in output
+    assert "large 1.0, needed by app" in output
+
+    left_out = [*check, "--exclude-dependencies", "large,typo", "--extras", "more"]
+    assert main(left_out) == 0
+    output = capsys.readouterr().out
+    assert "with the dependencies that count): ok" in output
+    assert "Not among the dependencies here: typo" in output
+
+    settings = 'max-total-size = "1kB"\ninclude-dependencies = "small"\n'
+    (tmp_path / "slimify.toml").write_text(settings)
+    assert main(["check", wheel, "--extras", "more"]) == 1
+    output = capsys.readouterr().out
+    assert "Without the 1 that you don't count, it is" in output
+    assert "large 1.0, needed by app (not counted)" in output
+
+    (tmp_path / "slimify.toml").unlink()
+    assert main(["check", wheel]) == 0
+    assert "with dependencies" not in capsys.readouterr().out
+
+
+def test_inspect_package(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A package is found by name, instead of by file."""
+    monkeypatch.setenv("PIP_NO_INDEX", "1")
+    monkeypatch.setenv("PIP_FIND_LINKS", str(tmp_path))
+    wheel = str(build_package(tmp_path, "other", 10))
+    assert main(["inspect", "--package", "other"]) == 0
+    assert "other-1.0-py3-none-any.whl (" in capsys.readouterr().out
+    assert main(["inspect", "--package", "nope"]) == 2
+    assert "pip can't find" in capsys.readouterr().err
+    assert main(["inspect", wheel, "--package", "other"]) == 2
+    assert "or --package to download one" in capsys.readouterr().err

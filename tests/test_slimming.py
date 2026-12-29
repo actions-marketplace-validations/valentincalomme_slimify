@@ -2,10 +2,12 @@
 
 import csv
 import zipfile
+import zlib
 from pathlib import Path
 
 import pytest
 
+from slimify import slimming
 from slimify.inspection import InvalidWheelError
 from slimify.settings import Settings
 from slimify.slimming import slim_wheel
@@ -237,3 +239,16 @@ def test_refuses_wheels_that_can_not_be_rewritten(
         slim_wheel(wheel, tmp_path, EVERYTHING)
     assert wheel.read_bytes() == before
     assert list(tmp_path.iterdir()) == [wheel]
+
+
+def test_highest_level_is_not_always_the_best(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With zlib-ng, a small file can be larger at the highest level."""
+    real = zlib.compressobj
+
+    def worse(level: int, *, wbits: int) -> object:
+        return real(0 if level == 9 else level, wbits=wbits)
+
+    data = b"x" * 1000
+    assert slimming._best_level(data) == 9
+    monkeypatch.setattr(slimming.zlib, "compressobj", worse)
+    assert slimming._best_level(data) == 6

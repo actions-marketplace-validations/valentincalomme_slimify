@@ -4,8 +4,9 @@ import base64
 import csv
 import hashlib
 import io
+import re
 import zipfile
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 WHEEL_NAME = "greetings-1.0-py3-none-any.whl"
@@ -135,6 +136,27 @@ def build_wheel(
         path = "greetings-1.0.dist-info/RECORD"
         writer.writerow([path, "", ""])
         add(path, record.getvalue().encode())
+    return wheel
+
+
+def build_package(
+    directory: Path, name: str, size: int, requires: Sequence[str] = ()
+) -> Path:
+    """Build a wheel that needs others, with about this many bytes of data."""
+    directory.mkdir(parents=True, exist_ok=True)
+    wheel = directory / f"{name}-1.0-py3-none-any.whl"
+    info = f"{name}-1.0.dist-info"
+    lines = ["Metadata-Version: 2.1", f"Name: {name}", "Version: 1.0"]
+    lines += [f"Requires-Dist: {requirement}" for requirement in requires]
+    lines += [
+        f"Provides-Extra: {extra}"
+        for extra in sorted(set(re.findall(r"extra == '(\w+)'", "\n".join(lines))))
+    ]
+    with zipfile.ZipFile(wheel, "w") as archive:
+        archive.writestr(f"{name}.py", f"# {'x' * size}")
+        archive.writestr(f"{info}/METADATA", "\n".join(lines))
+        archive.writestr(f"{info}/WHEEL", FILES["greetings-1.0.dist-info/WHEEL"])
+        archive.writestr(f"{info}/RECORD", "")
     return wheel
 
 

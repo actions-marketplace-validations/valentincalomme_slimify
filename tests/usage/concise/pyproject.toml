@@ -23,3 +23,4 @@ check_untyped_defs = true
 
 [tool.vulture]
 paths = ["src"]
+ignore_names = ["[!_]*"] # only report private names
