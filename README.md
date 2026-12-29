@@ -66,6 +66,8 @@ Add `--dry-run` instead of `-o slimmed` to see the same report without writing a
 - `slimify slim` writes smaller wheels. By default it only removes files. On request it also removes comments, all of them or only directives such as `noqa` and TODOs, and parts of docstrings, of all docstrings or for example only private ones.
 - `slimify check` fails when a wheel is larger than the limit you set, or holds unnecessary files. There is a GitHub Action, and a hook for prek and pre-commit.
 - `slimify verify` imports every module of the old and the new wheel, and reports differences.
+- `slimify inspect --dependencies` shows how much is downloaded along with a wheel, and because of which dependency.
+- `slimify diagnose` finds the docstrings and files that a package breaks without, shows which line needs them, and suggests what to change.
 - `slimify badge` makes a badge that shows how much smaller your wheel is.
 - Settings come from options, environment variables, `slimify.toml`, `.slimify.toml` or `pyproject.toml`.
 
@@ -82,7 +84,7 @@ These are the savings on wheels from PyPI, measured on 28 December 2026.
 | requests 2.34.2 | 0% | 15.2% | 20.7% | 37.7% |
 | rich 15.0.0 | 0% | 4.7% | 12.6% | 19.1% |
 
-Changing docstrings is not safe for every package. For example, `import numpy.ma` stops working without them. `slimify verify` finds such problems.
+Changing docstrings is not safe for every package. For example, `import numpy.ma` stops working without them. `slimify verify` finds such problems, and `slimify diagnose` finds the few docstrings that cause them, so that all the others can go. For NumPy, that is 3 of 1,634.
 
 ## Documentation
 
@@ -91,6 +93,7 @@ Changing docstrings is not safe for every package. For example, `import numpy.ma
 - [Configuration](https://github.com/valentincalomme/slimify/blob/main/docs/configuration.md)
 - [Limit the size](https://github.com/valentincalomme/slimify/blob/main/docs/limits.md)
 - [Compare two wheels](https://github.com/valentincalomme/slimify/blob/main/docs/verify.md)
+- [Find what a package needs](https://github.com/valentincalomme/slimify/blob/main/docs/diagnose.md)
 - [Make a badge](https://github.com/valentincalomme/slimify/blob/main/docs/badge.md)
 - [Use it from Python](https://github.com/valentincalomme/slimify/blob/main/docs/python.md)
 - [How it stays safe](https://github.com/valentincalomme/slimify/blob/main/docs/safety.md)

@@ -629,6 +629,15 @@ wheels = [
 ]
 
 [[package]]
+name = "pip"
+version = "26.3.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/a0/8b/08f444d34df3d628402a0ab6ba23de930808fe69f56f4a6cd25aecbf7609/pip-26.3.1.tar.gz", hash = "sha256:ee241985dd691cdaad474d27452e5014a546fb24b174c8b6419f8b77792c6a79", size = 1934584 }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/81/58/267b69da183283de67d6f1567dca30b7725f556a5a96451a096e426097e4/pip-26.3.1-py3-none-any.whl", hash = "sha256:5a08f47025d7d2502ca1434017098ba9ad26ab253cbfde8065aa4accc0d22afb", size = 1951159 },
+]
+
+[[package]]
 name = "platformdirs"
 version = "4.2.2"
 source = { registry = "https://pypi.org/simple" }
@@ -964,6 +973,7 @@ dev = [
     { name = "import-linter" },
     { name = "mkdocs-material" },
     { name = "mypy" },
+    { name = "pip" },
     { name = "pre-commit" },
     { name = "pyright" },
     { name = "pytest" },
@@ -980,6 +990,7 @@ dev = [
     { name = "import-linter", specifier = ">=2.0" },
     { name = "mkdocs-material", specifier = ">=9.5.33" },
     { name = "mypy", specifier = ">=1.11.2" },
+    { name = "pip", specifier = ">=24.0" },
     { name = "pre-commit", specifier = ">=3.8.0" },
     { name = "pyright", specifier = ">=1.1.377" },
     { name = "pytest", specifier = ">=8.3.2" },

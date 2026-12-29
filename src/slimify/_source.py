@@ -9,7 +9,7 @@ import io
 import re
 import tokenize
 import warnings
-from collections.abc import Collection, Iterator
+from collections.abc import Collection, Iterable, Iterator
 from fnmatch import fnmatchcase
 from pathlib import PurePosixPath
 
@@ -43,11 +43,15 @@ class CannotSlimError(Exception):
 
 
 def slim_source(
-    source: bytes, settings: Settings, path: PurePosixPath = PurePosixPath()
+    source: bytes,
+    settings: Settings,
+    path: PurePosixPath = PurePosixPath(),
+    needed: Collection[int] = (),
 ) -> bytes:
     """Return the source without the comments and docstrings that have to go.
 
     `path` is where the module is installed, which tells what kind of module it is.
+    Docstrings that start on a line in `needed` stay.
 
     Raises `CannotSlimError` if the result would not be the same program.
 
@@ -66,17 +70,14 @@ def slim_source(
             raise CannotSlimError(msg)
         lines = text.split("\n")
         found = list(_find_comments(text))
-        directives = {
-            line: match[1]
-            for line, column in found
-            if (match := DIRECTIVE.match(lines[line - 1][column:]))
-        }
+        directives = _find_directives(lines, found)
         if "skip-file" in directives.values():
             return source
 
         _remove_comments(lines, found, settings.comments, kept=set(directives))
         if settings.docstrings:
-            _edit_docstrings(lines, tree, settings, path, protected=set(directives))
+            chosen = _choose_docstrings(tree, settings, path, set(directives))
+            _edit_docstrings(lines, [c for c in chosen if c[1].lineno not in needed])
         result = "\n".join(lines).encode(encoding)
         if not is_same_program(source, result, docstrings=bool(settings.docstrings)):
             msg = "the result would not be the same program"
@@ -85,6 +86,29 @@ def slim_source(
         msg = f"it can't be read: {error}"
         raise CannotSlimError(msg) from error
     return result
+
+
+def find_docstrings(
+    source: bytes, settings: Settings, path: PurePosixPath
+) -> dict[int, str]:
+    """Return the line and the owner of each docstring that has to go.
+
+    >>> source = b"class A:\\n    def f():\\n        'Doc.'"
+    >>> find_docstrings(source, Settings(docstrings=("all",)), PurePosixPath("a.py"))
+    {3: 'A.f'}
+    """
+    tree = parse(source)
+    if tree is None or not settings.docstrings:
+        return {}
+    encoding, _ = tokenize.detect_encoding(io.BytesIO(source).readline)
+    text = source.decode(encoding)
+    directives = _find_directives(text.split("\n"), _find_comments(text))
+    names = _qualified_names(tree)
+    chosen = _choose_docstrings(tree, settings, path, set(directives))
+    return {
+        docstring.lineno: names[node]
+        for node, docstring, _ in sorted(chosen, key=lambda c: c[1].lineno)
+    }
 
 
 def split_source(source: bytes) -> tuple[bytes, bytes, bytes] | None:
@@ -149,6 +173,17 @@ def _find_comments(text: str) -> Iterator[tuple[int, int]]:
     for token in tokenize.generate_tokens(io.StringIO(text).readline):
         if token.type == tokenize.COMMENT:
             yield token.start
+
+
+def _find_directives(
+    lines: list[str], found: Iterable[tuple[int, int]]
+) -> dict[int, str]:
+    """Return the lines with a comment for slimify, and what it asks for."""
+    return {
+        line: match[1]
+        for line, column in found
+        if (match := DIRECTIVE.match(lines[line - 1][column:]))
+    }
 
 
 def _remove_comments(
@@ -227,18 +262,14 @@ def _licence_lines(lines: list[str], found: list[tuple[int, int]]) -> set[int]:
     }
 
 
-def _edit_docstrings(
-    lines: list[str],
-    tree: ast.Module,
-    settings: Settings,
-    path: PurePosixPath,
-    protected: set[int],
-) -> None:
+def _choose_docstrings(
+    tree: ast.Module, settings: Settings, path: PurePosixPath, protected: set[int]
+) -> Iterator[tuple[Documented, ast.stmt, set[str]]]:
+    """Yield each docstring that may change, with its owner and what has to go."""
     scopes = _find_scopes(tree, path)
     uses_own_docstring = any(
         isinstance(node, ast.Name) and node.id == "__doc__" for node in ast.walk(tree)
     )
-    edits = []
     for node in _documented_nodes(tree):
         docstring = _get_docstring(node)
         if docstring is None or (isinstance(node, ast.Module) and uses_own_docstring):
@@ -250,11 +281,15 @@ def _edit_docstrings(
         if protected & {docstring.lineno, docstring.end_lineno}:
             continue
         if parts := settings.docstring_parts(scopes[node]):
-            edits.append((docstring, parts, _can_be_cut(node)))
+            yield node, docstring, parts
 
+
+def _edit_docstrings(
+    lines: list[str], chosen: list[tuple[Documented, ast.stmt, set[str]]]
+) -> None:
     # From the end, so that an edit doesn't move the ones that are still to come.
-    for docstring, parts, can_be_cut in sorted(edits, key=lambda e: -e[0].lineno):
-        _edit_docstring(lines, docstring, parts, can_be_cut=can_be_cut)
+    for node, docstring, parts in sorted(chosen, key=lambda c: -c[1].lineno):
+        _edit_docstring(lines, docstring, parts, can_be_cut=_can_be_cut(node))
 
 
 def _edit_docstring(
@@ -326,6 +361,21 @@ def _find_scopes(tree: ast.Module, path: PurePosixPath) -> dict[ast.AST, set[str
         scopes[tree].add("init-modules")
     visit(tree, parent=tree, hidden=False)
     return scopes
+
+
+def _qualified_names(tree: ast.Module) -> dict[ast.AST, str]:
+    names: dict[ast.AST, str] = {tree: "the module"}
+
+    def visit(node: ast.AST, prefix: str) -> None:
+        for child in ast.iter_child_nodes(node):
+            inner = prefix
+            if isinstance(child, ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef):
+                names[child] = f"{prefix}{child.name}"
+                inner = f"{names[child]}."
+            visit(child, inner)
+
+    visit(tree, "")
+    return names
 
 
 def _is_magic(name: str) -> bool:

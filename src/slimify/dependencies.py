@@ -1,0 +1,356 @@
+"""Measure what else gets downloaded when a wheel is installed."""
+
+import ast
+import importlib.util
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import urllib.parse
+import urllib.request
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from slimify.inspection import open_wheel
+from slimify.settings import Settings
+
+__all__ = [
+    "Dependencies",
+    "DependencyError",
+    "DirectDependency",
+    "Package",
+    "measure_dependencies",
+]
+
+TIMEOUT = 60
+REQUIREMENT = re.compile(
+    r"\s*([\w.-]+)\s*(?:\[([^\]]*)\])?([^;]*)(?:;(.*))?", re.DOTALL
+)
+VERSION_NAMES = frozenset(
+    {"python_version", "python_full_version", "implementation_version"}
+)
+
+
+class DependencyError(Exception):
+    """The dependencies can't be found, or not how large they are."""
+
+
+@dataclass(frozen=True)
+class Package:
+    """A package that gets installed because of the wheel."""
+
+    name: str
+    version: str
+    size: int
+    """Size of the download, in bytes."""
+    needed_by: tuple[str, ...]
+    """The packages that ask for it."""
+
+
+@dataclass(frozen=True)
+class DirectDependency:
+    """A package that the wheel itself asks for."""
+
+    package: Package
+    total: int
+    """Size of the package and everything that it needs, in bytes."""
+    freed: int
+    """How much less there is to download without this dependency, in bytes.
+
+    This leaves out what other dependencies need too.
+    """
+    freed_packages: int
+
+
+@dataclass(frozen=True)
+class Dependencies:
+    """Everything that gets installed because of a wheel."""
+
+    packages: tuple[Package, ...]
+    """All of them, largest first."""
+    direct: tuple[DirectDependency, ...]
+    """The ones that the wheel asks for, largest savings first."""
+    environment: str
+    """What the packages were chosen for, such as `Python 3.13 on Linux x86_64`."""
+
+    @property
+    def size(self) -> int:
+        """Size of all downloads together, without the wheel itself."""
+        return sum(package.size for package in self.packages)
+
+
+Node = tuple[str, str]
+"""A package and one of its extras, or an empty string for the package itself."""
+
+
+def measure_dependencies(
+    wheel: str | os.PathLike[str], extras: Iterable[str] = ()
+) -> Dependencies:
+    """Find out what gets installed along with a wheel, and how large that is.
+
+    This asks pip what it would install in an empty environment, for the Python and
+    system that slimify runs on. Nothing is installed, and no code of the packages is
+    run. It uses the package index that pip is set up for.
+
+    Raises `DependencyError` if that fails, `InvalidWheelError` if the file is not a
+    wheel, and `OSError` if it can't be opened.
+    """
+    wheel = Path(wheel).resolve()
+    # Gives a clear error for a file that is not a wheel.
+    with open_wheel(wheel, Settings()):
+        pass
+    extras = tuple(extras)
+    report = _ask_pip(wheel, extras)
+    environment: dict[str, str] = report["environment"]
+    installed = {
+        _normalize(item["metadata"]["name"]): item for item in report["install"]
+    }
+    root = _normalize(wheel.name.split("-")[0])
+    edges = _Edges(
+        {
+            name: item["metadata"].get("requires_dist", [])
+            for name, item in installed.items()
+        },
+        environment,
+    )
+    start = [(root, ""), *((root, _normalize(extra)) for extra in extras)]
+
+    others = [name for name in installed if name != root]
+    with ThreadPoolExecutor() as pool:
+        urls = [installed[n]["download_info"]["url"] for n in others]
+        sizes = dict(zip(others, pool.map(_download_size, urls), strict=True))
+
+    needed_by: dict[str, set[str]] = {name: set() for name in others}
+    for node in edges.reach(start):
+        for name, _ in edges.of(node):
+            if name in needed_by and name != node[0]:
+                needed_by[name].add(node[0])
+    names = {n: i["metadata"]["name"] for n, i in installed.items()}
+    packages = {
+        name: Package(
+            name=names[name],
+            version=installed[name]["metadata"]["version"],
+            size=sizes[name],
+            needed_by=tuple(sorted(names[other] for other in needed_by[name])),
+        )
+        for name in others
+    }
+
+    def reached(nodes: Iterable[Node], without: str | None = None) -> set[str]:
+        """Return the packages that these need, if the wheel didn't ask for one."""
+
+        def skip(node: Node, other: Node) -> bool:
+            return node[0] == root and other[0] == without
+
+        return {n for n, _ in edges.reach(nodes, skip)} & packages.keys()
+
+    def brought_in(name: str) -> set[str]:
+        """Return what a dependency needs, itself included, but not via the wheel."""
+        nodes = [node for node in asked if node[0] == name]
+        found = edges.reach(nodes, lambda node, _: node[0] == root)
+        return {n for n, _ in found} & packages.keys()
+
+    everything = reached(start)
+    asked = [n for s in edges.reach(start) if s[0] == root for n in edges.of(s)]
+    direct = []
+    for name in sorted(n for n in others if root in needed_by[n]):
+        freed = everything - reached(start, without=name)
+        direct.append(
+            DirectDependency(
+                package=packages[name],
+                total=sum(sizes[n] for n in brought_in(name)),
+                freed=sum(sizes[n] for n in freed),
+                freed_packages=len(freed),
+            )
+        )
+    return Dependencies(
+        packages=tuple(sorted(packages.values(), key=lambda p: (-p.size, p.name))),
+        direct=tuple(
+            sorted(direct, key=lambda d: (-d.freed, -d.total, d.package.name))
+        ),
+        environment=(
+            f"Python {environment['python_version']} on "
+            f"{environment['platform_system']} {environment['platform_machine']}"
+        ),
+    )
+
+
+class _Edges:
+    """Which packages ask for which others."""
+
+    def __init__(
+        self,
+        requirements: Mapping[str, Sequence[str]],
+        environment: Mapping[str, str],
+    ) -> None:
+        self.requirements = requirements
+        self.environment = environment
+
+    def of(self, node: Node) -> Iterator[Node]:
+        """Yield what a package asks for, or what one of its extras adds to that."""
+        name, extra = node
+        if extra:
+            yield name, ""
+        for text in self.requirements.get(name, ()):
+            found = REQUIREMENT.match(text)
+            if found is None:
+                continue
+            other, extras, _, marker = found.groups()
+            if marker and not _applies(marker, {**self.environment, "extra": extra}):
+                continue
+            if _normalize(other) in self.requirements:
+                yield _normalize(other), ""
+                for wanted in (extras or "").split(","):
+                    if wanted.strip():
+                        yield _normalize(other), _normalize(wanted)
+
+    def reach(
+        self,
+        start: Iterable[Node],
+        skip: Callable[[Node, Node], bool] = lambda _node, _other: False,
+    ) -> set[Node]:
+        """Return everything that is needed, without following what `skip` refuses."""
+        seen: set[Node] = set()
+        waiting = list(start)
+        while waiting:
+            node = waiting.pop()
+            if node in seen:
+                continue
+            seen.add(node)
+            waiting += [other for other in self.of(node) if not skip(node, other)]
+        return seen
+
+
+def _applies(marker: str, values: Mapping[str, str]) -> bool:
+    """Tell whether a condition holds, such as `python_version < "3.12"`.
+
+    Conditions look like Python. One that can't be read counts as true, because pip
+    has already chosen what to install.
+
+    >>> _applies("os_name == 'nt' or python_version >= '3.9'",
+    ...          {"os_name": "posix", "python_version": "3.13"})
+    True
+    """
+
+    def value(node: ast.AST) -> tuple[str, bool]:
+        if isinstance(node, ast.Name):
+            return values[node.id], node.id in VERSION_NAMES
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            return node.value, False
+        raise ValueError
+
+    def holds(node: ast.AST) -> bool:
+        if isinstance(node, ast.BoolOp):
+            results = [holds(part) for part in node.values]
+            return any(results) if isinstance(node.op, ast.Or) else all(results)
+        if not isinstance(node, ast.Compare) or len(node.ops) != 1:
+            raise ValueError
+        (left, one), (right, other) = value(node.left), value(node.comparators[0])
+        if isinstance(node.left, ast.Name) and node.left.id == "extra":
+            left, right = _normalize(left), _normalize(right)
+        return _compare(node.ops[0], left, right, versions=one or other)
+
+    try:
+        return holds(ast.parse(marker.strip(), mode="eval").body)
+    except (SyntaxError, ValueError, KeyError):
+        return True
+
+
+def _compare(operator: ast.cmpop, left: str, right: str, *, versions: bool) -> bool:
+    if isinstance(operator, ast.In | ast.NotIn):
+        return (left in right) == isinstance(operator, ast.In)
+    if versions and right.endswith(".*"):
+        same = f"{left}.".startswith(right[:-1])
+        return same == isinstance(operator, ast.Eq)
+    a: object = _version(left) if versions else left
+    b: object = _version(right) if versions else right
+    match operator:
+        case ast.Eq():
+            return a == b
+        case ast.NotEq():
+            return a != b
+        case ast.Lt():
+            return a < b  # type: ignore[operator,no-any-return]
+        case ast.LtE():
+            return a <= b  # type: ignore[operator,no-any-return]
+        case ast.Gt():
+            return a > b  # type: ignore[operator,no-any-return]
+        case ast.GtE():
+            return a >= b  # type: ignore[operator,no-any-return]
+        case _:
+            raise ValueError
+
+
+def _version(text: str) -> tuple[int, ...]:
+    """Return the numbers of a version, where 3.13 and 3.13.0 are the same."""
+    numbers = [int(part) for part in re.findall(r"\d+", text)]
+    while numbers and not numbers[-1]:
+        numbers.pop()
+    return tuple(numbers)
+
+
+def _normalize(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name.strip()).lower()
+
+
+def _ask_pip(wheel: Path, extras: Sequence[str]) -> dict[str, Any]:
+    """Return the report of what pip would install."""
+    if importlib.util.find_spec("pip") is not None:
+        command = [sys.executable, "-m", "pip"]
+    elif uv := shutil.which("uv"):
+        command = [uv, "tool", "run", "--python", sys.executable, "pip"]
+    else:
+        msg = "finding dependencies needs pip or uv, install one of them"
+        raise DependencyError(msg)
+
+    name = wheel.name.split("-")[0]
+    chosen = f"[{','.join(extras)}]" if extras else ""
+    with tempfile.TemporaryDirectory(prefix="slimify-") as directory:
+        report = Path(directory, "report.json")
+        result = subprocess.run(
+            [
+                *command,
+                "install",
+                "--dry-run",
+                "--ignore-installed",
+                # Building a package would run its code.
+                "--only-binary=:all:",
+                "--disable-pip-version-check",
+                "--quiet",
+                f"--report={report}",
+                f"{name}{chosen} @ {wheel.as_uri()}",
+            ],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            check=False,
+        )
+        output = result.stdout.decode(errors="replace").strip()
+        if result.returncode or not report.exists():
+            msg = f"pip can't find the dependencies:\n{output}"
+            raise DependencyError(msg)
+        if missing := re.search(r"does not provide the extra '([^']*)'", output):
+            msg = f"the wheel has no extra called {missing[1]!r}"
+            raise DependencyError(msg)
+        content: dict[str, Any] = json.loads(report.read_text(encoding="utf-8"))
+    return content
+
+
+def _download_size(url: str) -> int:
+    parts = urllib.parse.urlsplit(url)
+    try:
+        if parts.scheme == "file":
+            return Path(urllib.request.url2pathname(parts.path)).stat().st_size
+        request = urllib.request.Request(url, method="HEAD")
+        with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+            return int(response.headers["Content-Length"])
+    except (OSError, TypeError, ValueError) as error:
+        # Without the query, which can hold a password.
+        msg = f"the size of {parts.path.rpartition('/')[2]} can't be found: {error}"
+        raise DependencyError(msg) from error
