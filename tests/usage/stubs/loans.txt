@@ -1,0 +1,27 @@
+"""Loans of books."""
+
+from collections.abc import Iterable
+from datetime import date, timedelta
+
+
+class Loan:
+    """A book that somebody has borrowed."""
+
+    def __init__(self, title: str, due: date) -> None:
+        self.title = title
+        self.due = due
+
+    def is_late(self, today: date) -> bool:
+        """Tell whether the book should have been returned."""
+        return today > self.due
+
+
+def borrow(titles: Iterable[str], today: date, days: int = 14) -> list[Loan]:
+    """Borrow books for a number of days."""
+    due = today + timedelta(days=days)
+    return [Loan(title, due) for title in titles]
+
+
+def count_late(loans, today):
+    """Count the loans that are late."""
+    return sum(loan.is_late(today) for loan in loans)

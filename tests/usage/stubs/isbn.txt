@@ -1,0 +1,13 @@
+"""Recognise the numbers of books."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from typing_extensions import TypeIs
+
+
+def is_isbn(value: object) -> TypeIs[str]:
+    """Tell whether a value looks like an ISBN."""
+    return isinstance(value, str) and len(value.replace("-", "")) in (10, 13)
