@@ -38,6 +38,7 @@ The new wheel installs like the old one.
 - [Make a badge](badge.md) shows the world how much you saved.
 - [Use it from Python](python.md) is for your own build scripts.
 - [Write less code](concise.md) has tips and tools for the code itself.
+- [Ship type stubs separately](stubs.md) shows when types can be a development dependency, and how to make stubs.
 - [How it stays safe](safety.md) describes the checks, and what slimify can't know.
 - [Command reference](reference.md) lists every option.
 - [Ideas](ideas.md) is what may come later.
