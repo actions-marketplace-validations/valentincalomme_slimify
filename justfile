@@ -43,20 +43,31 @@ ci: check docs build
 lint:
     just --fmt --check
     uv run lint-imports
-    uv run ruff check --no-fix --preview src tests
-    uv run ruff format --check src tests
+    uv run ruff check --no-fix --preview src tests scripts
+    uv run ruff format --check src tests scripts
+    uv run python scripts/formats.py changes
 
 # Run the type checker
 [group("check")]
 typecheck:
-    uv run ty check src tests
+    uv run ty check src tests scripts
 
 # Fix what the linter can fix, and format the code
 [group("check")]
 fix:
     just --fmt
-    uv run ruff check --fix --preview src tests
-    uv run ruff format src tests
+    uv run ruff check --fix --preview src tests scripts
+    uv run ruff format src tests scripts
+
+# Check the messages of the commits that are not on main yet
+[group("check")]
+check-commits base="origin/main":
+    uv run --no-project python scripts/formats.py branch {{ quote(base) }}
+
+# Check one commit message. The git hook calls this.
+[private]
+check-message file:
+    @uv run --no-project python scripts/formats.py message {{ quote(file) }}
 
 # Run the tests, with coverage
 [group("test")]

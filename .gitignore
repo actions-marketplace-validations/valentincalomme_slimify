@@ -29,6 +29,7 @@
 # Any python file in a source folder
 !/**/src/**/*.py
 !/**/src/**/py.typed
+!/scripts/*.py
 !/tests/**/*.py
 !/tests/usage/*.console
 !/tests/usage/*.toml

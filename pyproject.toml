@@ -74,7 +74,11 @@ layers = [
 # ty doesn't complain about functions without type annotations, so ruff does.
 extend-select = ["ANN"]
 
+[tool.ty.environment]
+extra-paths = ["scripts"]
+
 [tool.pytest.ini_options]
 addopts = "--strict-markers"
 testpaths = ["src", "tests"]
+pythonpath = ["scripts"]
 markers = ["network: downloads packages from PyPI"]
