@@ -40,7 +40,8 @@ def section(changelog: str, version: str) -> str:
 
 def towncrier(*args: str) -> str:
     """Run towncrier, which puts the files in `changes` together."""
-    command = [sys.executable, "-m", "towncrier", "build", *args]
+    # On Windows, its output is not UTF-8 by default.
+    command = [sys.executable, "-X", "utf8", "-m", "towncrier", "build", *args]
     result = subprocess.run(
         command, cwd=ROOT, capture_output=True, encoding="utf-8", check=False
     )
