@@ -19,7 +19,7 @@
 !/CHANGELOG.md
 !/CONTRIBUTING.md
 !/LICENSE
-!/Makefile
+!/justfile
 !/mkdocs.yml
 !/pyproject.toml
 !/README.md

@@ -22,8 +22,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up uv
-        run: pipx install "uv==0.14.0"
+      - name: Set up uv and just
+        run: pipx install "uv==0.14.0" && pipx install "rust-just==1.60.0"
 
       - name: Run tests
-        run: make test-upcoming
+        run: just test-upcoming

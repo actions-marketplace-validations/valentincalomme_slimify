@@ -40,11 +40,15 @@ repos:
         # Preserve markdown hard line breaks
         args: ["--markdown-linebreak-ext", "md"]
 
-  - repo: https://github.com/mrtazz/checkmake.git
-    rev: 0.2.2
+  - repo: local
     hooks:
-      # Validate the makefile
-      - id: checkmake
+      # Validate the justfile
+      - id: justfile
+        name: justfile
+        entry: just --fmt --check
+        language: system
+        files: ^justfile$
+        pass_filenames: false
 
   - repo: https://github.com/seddonym/import-linter
     rev: "v2.0"
