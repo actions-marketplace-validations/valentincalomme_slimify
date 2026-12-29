@@ -1,3 +1,2 @@
 $ MYPYPATH=stubs stubtest --concise shelf
-shelf.borrow is inconsistent, stub argument "days" differs from runtime argument "period"
-shelf.loans.borrow is inconsistent, stub argument "days" differs from runtime argument "period"
+shelf.loans.borrow is inconsistent, stub parameter "days" differs from runtime parameter "period"
