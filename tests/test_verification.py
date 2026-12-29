@@ -1,8 +1,22 @@
 """Tests for comparing two wheels."""
 
+import json
+import os
+import subprocess
+from collections.abc import Callable
 from pathlib import Path
+from typing import cast
 
-from slimify.verification import Difference, verify_wheel
+import pytest
+
+from slimify import verification
+from slimify.verification import (
+    Difference,
+    Outcome,
+    compare_outcomes,
+    environment_for,
+    verify_wheel,
+)
 from tests.demo import build_wheel
 
 
@@ -56,3 +70,65 @@ def test_ignores_what_was_already_broken(tmp_path: Path) -> None:
     result = verify_wheel(wheel, wheel)
     assert result.not_importable == ("greetings.a",)
     assert result.differences == ()
+
+
+def test_module_that_never_finishes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It is reported like a crash, and the modules after it still run."""
+    real = subprocess.run
+
+    def fake(command: list[str], **options: object) -> object:
+        assert options["timeout"] == 300
+        names = json.loads(cast("bytes", options["input"]))
+        if names[0] == "a_slow":
+            Path(command[-2]).write_text(
+                '["a_slow", "started", null, null]\n', encoding="utf-8"
+            )
+            raise subprocess.TimeoutExpired(command, 300)
+        return cast("Callable[..., object]", real)(command, **options)
+
+    monkeypatch.setattr(verification.subprocess, "run", fake)
+    wheel = build_wheel(tmp_path, {"a_slow.py": "", "zebra.py": ""})
+    result = verify_wheel(wheel, wheel)
+    assert result.not_importable == ("a_slow",)
+    assert "zebra" in result.compared
+
+
+def test_python_that_does_not_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without this check, it would try forever."""
+    monkeypatch.setattr(verification.subprocess, "run", lambda *_, **__: None)
+    wheel = build_wheel(tmp_path)
+    with pytest.raises(OSError, match="could not be started"):
+        verify_wheel(wheel, wheel)
+
+
+def test_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The wheel comes first, and what the user has set still counts."""
+    folders = [tmp_path / "x.data" / name for name in ("purelib", "platlib")]
+    for folder in folders:
+        folder.mkdir(parents=True)
+    ours = [str(path) for path in (tmp_path, *folders)]
+    monkeypatch.setenv("PYTHONPATH", "theirs")
+    environment = environment_for(tmp_path)
+    assert environment["PYTHONPATH"].split(os.pathsep) == [*ours, "theirs"]
+    assert environment["PYTHONDONTWRITEBYTECODE"] == "1"
+    assert environment.keys() >= os.environ.keys()
+    monkeypatch.delenv("PYTHONPATH")
+    assert environment_for(tmp_path)["PYTHONPATH"].split(os.pathsep) == ours
+
+
+def test_modules_can_print(tmp_path: Path, capfd: pytest.CaptureFixture[str]) -> None:
+    """Their output would end up in the middle of a report."""
+    code = "import sys\nprint('out')\nprint('err', file=sys.stderr)"
+    wheel = build_wheel(tmp_path, {"greetings/a.py": code})
+    assert "greetings.a" in verify_wheel(wheel, wheel).compared
+    assert capfd.readouterr() == ("", "")
+
+
+def test_lists_lost_names() -> None:
+    """All of them, in order."""
+    old = Outcome(None, frozenset("cab"), None)
+    assert compare_outcomes(old, Outcome(None, frozenset("a"), None)) == "lost b, c"

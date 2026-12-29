@@ -21,6 +21,7 @@ uv downloads every version of Python that you don't have yet. [prek](https://pre
 | `just` | List all commands |
 | `just install` | Set up `.venv` and the git hooks |
 | `just check` | Run the linters, type checker and tests |
+| `just coverage` | Run the fast tests, and check that they cover every line and branch |
 | `just fix` | Fix what the linter can fix, and format the code |
 | `just check-commits` | Check the messages of the commits that are not on `main` yet |
 | `just docs` | Build the documentation |
@@ -31,9 +32,15 @@ uv downloads every version of Python that you don't have yet. [prek](https://pre
 | `just test-all` | Run the tests on every supported version, and with the lowest and highest dependencies |
 | `just test-upcoming` | Run the tests on the Python that is still in development |
 
-All test commands except `test-all` also take options for pytest, as in `just test-on 3.14 -k badge`. CI calls the same commands.
+`just test` and the commands that start with it, except `test-all`, also take options for pytest, as in `just test-on 3.14 -k badge`. CI calls the same commands.
 
 `test-on`, `test-lowest`, `test-highest`, `test-all` and `test-upcoming` use an environment of their own. They don't change `.venv` or `uv.lock`.
+
+## Tests
+
+The tests have to cover every line and every branch, and `just coverage` fails below 100%. Tests that install wheels or start other test suites are left out of that, so the fast tests have to do it by themselves. If a line can't be reached, remove it instead of excluding it.
+
+**Property tests** are in `tests/test_properties.py`. [Hypothesis](https://hypothesis.readthedocs.io) makes up input and looks for an example that breaks a rule. Add one when you can say what is always true, such as "a slimmed wheel holds everything that the report doesn't mention", or when there is something to compare with, such as pip. When it finds a bug, add that example to an ordinary test too. Pull requests use the same examples each time, so they never fail by chance. `just explore` tries 5,000 new examples for each test. Run it after you change what they test. CI runs it every week.
 
 ## The terminal recording
 
