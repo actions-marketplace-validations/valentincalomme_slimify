@@ -4,7 +4,7 @@ import argparse
 import glob
 import json
 import sys
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Generator, Iterable, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -346,7 +346,7 @@ def _read_extras(options: argparse.Namespace, other: str, *, needed: bool) -> li
 
 
 @contextmanager
-def _find_wheels(options: argparse.Namespace) -> Iterator[list[str]]:
+def _find_wheels(options: argparse.Namespace) -> Generator[list[str]]:
     """Return the wheels that were given, or make one that is removed afterwards."""
     package = getattr(options, "package", None)
     if [bool(options.wheels), options.build, package is not None].count(True) != 1:

@@ -21,16 +21,16 @@ default:
 [group("setup")]
 install:
     uv sync
-    uv run pre-commit install --install-hooks
+    uv run prek install --prepare-hooks
 
 # Upgrade all dependencies and git hooks
 [group("setup")]
 upgrade:
     uv lock --upgrade
     uv sync
-    uv run pre-commit autoupdate
+    uv run prek update
 
-# Run the linters, type checkers and tests
+# Run the linters, type checker and tests
 [group("check")]
 check: lint typecheck test
 
@@ -46,11 +46,10 @@ lint:
     uv run ruff check --no-fix --preview src tests
     uv run ruff format --check src tests
 
-# Run the type checkers
+# Run the type checker
 [group("check")]
 typecheck:
-    uv run mypy src tests
-    uv run pyright
+    uv run ty check src tests
 
 # Fix what the linter can fix, and format the code
 [group("check")]

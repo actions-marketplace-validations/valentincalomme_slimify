@@ -5,7 +5,7 @@ import os
 import re
 import zipfile
 import zlib
-from collections.abc import Iterable, Iterator
+from collections.abc import Generator, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
@@ -77,7 +77,7 @@ def inspect_wheel(
 @contextmanager
 def open_wheel(
     wheel: str | os.PathLike[str], settings: Settings
-) -> Iterator["WheelContents"]:
+) -> Generator["WheelContents"]:
     """Open a wheel, and turn every way in which it can be broken into one error."""
     path = Path(wheel)
     try:

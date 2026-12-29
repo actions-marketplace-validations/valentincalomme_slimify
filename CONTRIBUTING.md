@@ -1,12 +1,12 @@
 # Contributing
 
-You need [uv](https://docs.astral.sh/uv/) 0.14 or later and [just](https://just.systems). `uv tool install rust-just` installs just. uv downloads every version of Python that you don't have yet.
+You need [uv](https://docs.astral.sh/uv/) 0.14 or later and [just](https://just.systems). `uv tool install rust-just` installs just. uv downloads every version of Python that you don't have yet. [prek](https://prek.j178.dev) runs the git hooks, and `just install` sets it up.
 
 | Command | What it does |
 | --- | --- |
 | `just` | List all commands |
 | `just install` | Set up `.venv` and the git hooks |
-| `just check` | Run the linters, type checkers and tests |
+| `just check` | Run the linters, type checker and tests |
 | `just fix` | Fix what the linter can fix, and format the code |
 | `just docs` | Build the documentation |
 | `just test-on 3.14` | Run the tests on one version of Python |

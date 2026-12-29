@@ -15,7 +15,7 @@ from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, S
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from slimify.inspection import open_wheel
 from slimify.settings import Settings
@@ -301,21 +301,28 @@ def _compare(operator: ast.cmpop, left: str, right: str, *, versions: bool) -> b
     if versions and right.endswith(".*"):
         same = f"{left}.".startswith(right[:-1])
         return same == isinstance(operator, ast.Eq)
-    a: object = _version(left) if versions else left
-    b: object = _version(right) if versions else right
+    if versions:
+        return _holds(operator, _version(left), _version(right))
+    return _holds(operator, left, right)
+
+
+Ordered = TypeVar("Ordered", str, tuple[int, ...])
+
+
+def _holds(operator: ast.cmpop, left: Ordered, right: Ordered) -> bool:
     match operator:
         case ast.Eq():
-            return a == b
+            return left == right
         case ast.NotEq():
-            return a != b
+            return left != right
         case ast.Lt():
-            return a < b  # type: ignore[operator,no-any-return]
+            return left < right
         case ast.LtE():
-            return a <= b  # type: ignore[operator,no-any-return]
+            return left <= right
         case ast.Gt():
-            return a > b  # type: ignore[operator,no-any-return]
+            return left > right
         case ast.GtE():
-            return a >= b  # type: ignore[operator,no-any-return]
+            return left >= right
         case _:
             raise ValueError
 

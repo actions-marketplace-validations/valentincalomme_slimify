@@ -22,21 +22,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # The pre-commit hooks need 3.12
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
       - name: Set up uv and just
         run: pipx install "uv==$UV_VERSION" && pipx install "rust-just==$JUST_VERSION"
-
-      - name: Install dependencies
-        run: just install
 
       - name: Run the linters
         run: just lint
 
-      - name: Run the type checkers
+      - name: Run the type checker
         run: just typecheck
 
       - name: Build the documentation
