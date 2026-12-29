@@ -12,6 +12,7 @@ nav:
   - How it stays safe: safety.md
   - Command reference: reference.md
   - Ideas: ideas.md
+  - Changelog: changelog.md
 theme:
   name: material
 markdown_extensions:

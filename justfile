@@ -43,20 +43,20 @@ ci: check docs build
 lint:
     just --fmt --check
     uv run lint-imports
-    uv run ruff check --no-fix --preview src tests
-    uv run ruff format --check src tests
+    uv run ruff check --no-fix --preview src tests scripts
+    uv run ruff format --check src tests scripts
 
 # Run the type checker
 [group("check")]
 typecheck:
-    uv run ty check src tests
+    uv run ty check src tests scripts
 
 # Fix what the linter can fix, and format the code
 [group("check")]
 fix:
     just --fmt
-    uv run ruff check --fix --preview src tests
-    uv run ruff format src tests
+    uv run ruff check --fix --preview src tests scripts
+    uv run ruff format src tests scripts
 
 # Run the tests, with coverage
 [group("test")]
@@ -97,12 +97,23 @@ docs:
 serve-docs:
     uv run mkdocs serve
 
-# Build the package
+# Build the package, and check how PyPI will show it
 [group("release")]
 build:
-    uv build
+    uv build --clear
+    uvx twine@7.0.0 check --strict dist/*
 
-# Upload the package to PyPI
+# Set the version and date the changelog, such as `just release 0.1.0`. Publishes nothing.
 [group("release")]
-publish: build
-    uvx twine upload dist/*
+release version:
+    uv run python scripts/release.py prepare {{ version }}
+
+# Print what the changelog says about a version
+[group("release")]
+notes version:
+    @uv run python scripts/release.py notes {{ version }}
+
+# Check that a tag is on main, and matches the version, the changelog and the repository
+[group("release")]
+check-tag tag:
+    uv run python scripts/release.py check {{ tag }}

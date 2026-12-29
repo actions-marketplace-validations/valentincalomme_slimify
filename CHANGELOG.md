@@ -1,6 +1,10 @@
 # Changelog
 
+What changed in each release, for people who use slimify.
+
 ## Unreleased
+
+### Added
 
 - Add `slimify inspect`, which shows what a wheel is made of, lists its unnecessary files and estimates how much smaller it would be without them.
 - Add `slimify slim`, which writes a smaller wheel. It removes unnecessary files, and on request comments (`--comments`) and parts of docstrings (`--docstrings`). `--dry-run` shows what would change.

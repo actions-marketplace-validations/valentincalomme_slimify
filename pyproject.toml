@@ -27,6 +27,11 @@ classifiers = [
     "Programming Language :: Python :: 3.15",
 ]
 
+[project.urls]
+Repository = "https://github.com/valentincalomme/slimify"
+Changelog = "https://github.com/valentincalomme/slimify/blob/main/CHANGELOG.md"
+Issues = "https://github.com/valentincalomme/slimify/issues"
+
 [project.scripts]
 slimify = "slimify.cli:main"
 
@@ -69,7 +74,11 @@ layers = [
 # ty doesn't complain about functions without type annotations, so ruff does.
 extend-select = ["ANN"]
 
+[tool.ty.environment]
+extra-paths = ["scripts"]
+
 [tool.pytest.ini_options]
 addopts = "--strict-markers"
 testpaths = ["src", "tests"]
+pythonpath = ["scripts"]
 markers = ["network: downloads packages from PyPI"]
