@@ -27,6 +27,11 @@ classifiers = [
     "Programming Language :: Python :: 3.15",
 ]
 
+[project.urls]
+Repository = "https://github.com/valentincalomme/slimify"
+Changelog = "https://github.com/valentincalomme/slimify/blob/main/CHANGELOG.md"
+Issues = "https://github.com/valentincalomme/slimify/issues"
+
 [project.scripts]
 slimify = "slimify.cli:main"
 
@@ -54,6 +59,7 @@ test = [
     "prek >= 0.6.2",
     "pytest >= 8.3.2",
     "pytest-cov >= 5.0.0",
+    "towncrier >= 25.8.0",
 ]
 
 [tool.importlinter]
@@ -74,7 +80,26 @@ layers = [
 # ty doesn't complain about functions without type annotations, so ruff does.
 extend-select = ["ANN"]
 
+[tool.ty.environment]
+extra-paths = ["scripts"]
+
+[tool.towncrier]
+directory = "changes"
+filename = "CHANGELOG.md"
+title_format = "## {version} ({project_date})"
+issue_format = "[#{issue}](https://github.com/valentincalomme/slimify/pull/{issue})"
+ignore = [] # Without this, a file with a wrong name is left out instead of an error
+type = [
+    { name = "Added" },
+    { name = "Changed" },
+    { name = "Deprecated" },
+    { name = "Removed" },
+    { name = "Fixed" },
+    { name = "Security" },
+]
+
 [tool.pytest.ini_options]
 addopts = "--strict-markers"
 testpaths = ["src", "tests"]
+pythonpath = ["scripts"]
 markers = ["network: downloads packages from PyPI"]

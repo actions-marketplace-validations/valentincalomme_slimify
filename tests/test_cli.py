@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 
 import pytest
 
+from slimify import __version__
 from slimify.cli import main
 from tests.conftest import MakeWheel
 from tests.demo import build_package, build_wheel
@@ -85,7 +86,7 @@ def test_runs_as_a_module() -> None:
     """`python -m slimify` works."""
     command = [sys.executable, "-m", "slimify", "--version"]
     result = subprocess.run(command, capture_output=True, text=True, check=True)
-    assert result.stdout.strip() == "0.0.1"
+    assert result.stdout.strip() == __version__
 
 
 @pytest.fixture
