@@ -299,3 +299,54 @@ def test_inspect_dependencies(
     assert "only makes sense with" in capsys.readouterr().err
     assert main(["inspect", wheel, "--dependencies", "--extras", "nope"]) == 2
     assert "no extra called 'nope'" in capsys.readouterr().err
+
+
+def test_check_total(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The total has its own limit, and some dependencies can be left out."""
+    monkeypatch.setenv("PIP_NO_INDEX", "1")
+    monkeypatch.setenv("PIP_FIND_LINKS", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+    build_package(tmp_path, "large", 9000)
+    build_package(tmp_path, "small", 10)
+    requires = ["large", "small; extra == 'more'"]
+    wheel = str(build_package(tmp_path, "app", 10, requires))
+    check = ["check", wheel, "--max-total-size", "5kB"]
+
+    assert main(check) == 1
+    output = capsys.readouterr().out
+    assert "over the total limit of 5.0 kB" in output
+    assert "large 1.0, needed by app" in output
+
+    left_out = [*check, "--exclude-dependencies", "large,typo", "--extras", "more"]
+    assert main(left_out) == 0
+    output = capsys.readouterr().out
+    assert "with the dependencies that count): ok" in output
+    assert "Not among the dependencies here: typo" in output
+
+    settings = 'max-total-size = "1kB"\ninclude-dependencies = "small"\n'
+    (tmp_path / "slimify.toml").write_text(settings)
+    assert main(["check", wheel, "--extras", "more"]) == 1
+    output = capsys.readouterr().out
+    assert "Without the 1 that you don't count, it is" in output
+    assert "large 1.0, needed by app (not counted)" in output
+
+    (tmp_path / "slimify.toml").unlink()
+    assert main(["check", wheel]) == 0
+    assert "with dependencies" not in capsys.readouterr().out
+
+
+def test_inspect_package(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A package is found by name, instead of by file."""
+    monkeypatch.setenv("PIP_NO_INDEX", "1")
+    monkeypatch.setenv("PIP_FIND_LINKS", str(tmp_path))
+    wheel = str(build_package(tmp_path, "other", 10))
+    assert main(["inspect", "--package", "other"]) == 0
+    assert "other-1.0-py3-none-any.whl (" in capsys.readouterr().out
+    assert main(["inspect", "--package", "nope"]) == 2
+    assert "pip can't find" in capsys.readouterr().err
+    assert main(["inspect", wheel, "--package", "other"]) == 2
+    assert "or --package to download one" in capsys.readouterr().err

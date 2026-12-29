@@ -13,6 +13,7 @@ Show what wheels are made of, list the unnecessary files, and estimate the savin
 | Option | Meaning |
 | --- | --- |
 | `--build` | build the wheel of the project in the current directory, and use that |
+| `--package NAME` | download the wheel of a package such as `rich` or `rich==15.0.0`, and use that |
 | `--dependencies` | show how much is downloaded along with each wheel, and because of which dependency |
 | `--extras NAMES` | count the dependencies of these extras too |
 | `--markdown` | print what the wheels are made of as Markdown tables |
@@ -45,7 +46,7 @@ One of `-o`, `--in-place` and `--dry-run` is needed.
 
 ## `slimify check`
 
-Exit with 1 if a wheel holds unnecessary files, or is too large.
+Exit with 1 if a wheel holds unnecessary files, or is too large, by itself or with its dependencies.
 
 `slimify check [options] WHEEL...`
 
@@ -53,6 +54,10 @@ Exit with 1 if a wheel holds unnecessary files, or is too large.
 | --- | --- |
 | `--build` | build the wheel of the project in the current directory, and use that |
 | `--max-size SIZE` | the largest size allowed, such as `500kB` or `2MB` |
+| `--max-total-size SIZE` | the largest size allowed for the wheel and its dependencies together |
+| `--include-dependencies NAMES` | count only these for the total, with everything that they need |
+| `--exclude-dependencies NAMES` | don't count these for the total, nor what only they need |
+| `--extras NAMES` | count the dependencies of these extras too |
 | `--keep PATTERN` | allow these files, can be repeated |
 | `--remove PATTERN` | don't allow these files either, can be repeated |
 | `--config FILE` | read settings from this file |

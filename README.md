@@ -67,6 +67,7 @@ Add `--dry-run` instead of `-o slimmed` to see the same report without writing a
 - `slimify check` fails when a wheel is larger than the limit you set, or holds unnecessary files. There is a GitHub Action, and a hook for prek and pre-commit.
 - `slimify verify` imports every module of the old and the new wheel, and reports differences.
 - `slimify inspect --dependencies` shows how much is downloaded along with a wheel, and because of which dependency.
+- `slimify inspect --package rich` looks inside any package from PyPI.
 - `slimify diagnose` finds the docstrings and files that a package breaks without, shows which line needs them, and suggests what to change.
 - `slimify badge` makes a badge that shows how much smaller your wheel is.
 - Settings come from options, environment variables, `slimify.toml`, `.slimify.toml` or `pyproject.toml`.
@@ -98,6 +99,10 @@ Changing docstrings is not safe for every package. For example, `import numpy.ma
 - [Use it from Python](https://github.com/valentincalomme/slimify/blob/main/docs/python.md)
 - [How it stays safe](https://github.com/valentincalomme/slimify/blob/main/docs/safety.md)
 - [Command reference](https://github.com/valentincalomme/slimify/blob/main/docs/reference.md)
+
+## Contributing
+
+See [CONTRIBUTING.md](https://github.com/valentincalomme/slimify/blob/main/CONTRIBUTING.md) for the commands that run the tests and linters.
 
 ## License
 

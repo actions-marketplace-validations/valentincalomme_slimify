@@ -18,23 +18,40 @@ dynamic = ["version"]
 
 requires-python = ">=3.11"
 dependencies = []
+classifiers = [
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+]
 
 [project.scripts]
 slimify = "slimify.cli:main"
 
-[tool.uv]
-dev-dependencies = [
-    "hypothesis >= 6.111.1",
+[dependency-groups]
+dev = [
+    { include-group = "docs" },
+    { include-group = "lint" },
+    { include-group = "test" },
+]
+docs = ["mkdocs-material >= 9.5.33"]
+# The guide about writing less code is tested with ruff, mypy and vulture.
+lint = [
     "import-linter >= 2.0",
-    "mkdocs-material >= 9.5.33",
     "mypy >= 1.11.2",
-    "pip >= 24.0",
-    "pre-commit >= 3.8.0",
-    "pyright>=1.1.377",
-    "pytest >= 8.3.2",
-    "pytest-cov >= 5.0.0",
+    "pyright >= 1.1.377",
     "ruff >= 0.6.3",
     "vulture >= 2.14",
+]
+# Only this group is needed on every Python version, so keep it small.
+test = [
+    "hypothesis >= 6.111.1",
+    "pip >= 24.1",
+    "pre-commit >= 3.8.0",
+    "pytest >= 8.3.2",
+    "pytest-cov >= 5.0.0",
 ]
 
 [tool.importlinter]

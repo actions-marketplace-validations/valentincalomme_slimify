@@ -4,7 +4,6 @@ None of this exists yet.
 
 - A plugin for hatch that slims wheels as part of the build
 - Removing branches for Python versions and operating systems that the wheel is not for
-- A limit in `slimify check` for the size with all dependencies
 - Joining lines and removing blank lines and spaces, the way JavaScript minifiers do
 - Removing type hints
 - Removing `assert` statements

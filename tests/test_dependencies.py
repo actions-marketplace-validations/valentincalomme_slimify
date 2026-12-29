@@ -14,6 +14,7 @@ from slimify.dependencies import (
     DependencyError,
     _applies,
     _download_size,
+    download_wheel,
     measure_dependencies,
 )
 from slimify.inspection import InvalidWheelError
@@ -99,7 +100,7 @@ def test_extras_and_conditions(tmp_path: Path, index: Path) -> None:
 def test_errors(tmp_path: Path, index: Path) -> None:
     """What goes wrong is said in one sentence, with what pip says about it."""
     app = build_package(tmp_path, "app", 10, ["missing"])
-    with pytest.raises(DependencyError, match=r"(?s)pip can't find .*missing"):
+    with pytest.raises(DependencyError, match=r"(?s)pip can.t find .*missing"):
         measure_dependencies(app)
     plain = build_package(tmp_path, "plain", 10)
     with pytest.raises(DependencyError, match="no extra called 'nope'"):
@@ -194,3 +195,41 @@ def test_unreadable_condition_counts() -> None:
     markers = ["python_version ~= '3.9'", "unknown == 'x'", "os_name", "x ==", "f()"]
     for marker, values in itertools.product(markers, ENVIRONMENTS):
         assert _applies(marker, values)
+
+
+def test_what_counts(tmp_path: Path, index: Path) -> None:
+    """Leaving out a package leaves out what only it needs, and including adds it."""
+    build_package(index, "Big_One", 10, ["huge", "shared"])
+    build_package(index, "other", 10, ["shared"])
+    build_package(index, "huge", 10)
+    build_package(index, "shared", 10)
+    app = build_package(tmp_path, "app", 10, ["Big_One", "other"])
+
+    def counted(include: tuple[str, ...], exclude: tuple[str, ...]) -> set[str]:
+        result = measure_dependencies(app, (), include, exclude)
+        assert len(result.packages) == 4
+        assert result.counted_size == sum(p.size for p in result.counted)
+        return {package.name for package in result.counted}
+
+    assert counted((), ()) == {"Big_One", "other", "huge", "shared"}
+    assert counted((), ("big.one",)) == {"other", "shared"}
+    assert counted((), ("huge", "shared")) == {"Big_One", "other"}
+    assert counted(("big-one",), ()) == {"Big_One", "huge", "shared"}
+    assert counted(("big-one",), ("huge",)) == {"Big_One", "shared"}
+    assert counted(("nothing",), ()) == set()
+    result = measure_dependencies(app)
+    assert result.missing(["big-one", "typo"]) == ["typo"]
+
+
+def test_download_wheel(tmp_path: Path, index: Path) -> None:
+    """Only names and versions are accepted, since pip takes much more."""
+    build_package(index, "other", 10)
+    for number, name in enumerate(("other", "other==1.0", "Other >=1,<2")):
+        directory = tmp_path / str(number)
+        directory.mkdir()
+        assert download_wheel(name, directory).name == "other-1.0-py3-none-any.whl"
+    with pytest.raises(DependencyError, match="pip can't find"):
+        download_wheel("other==2", tmp_path / "0")
+    for bad in ("--help", "-r x", "./other", "https://x.y/z.whl", "a @ file:///b", ""):
+        with pytest.raises(DependencyError, match="not the name of a package"):
+            download_wheel(bad, tmp_path)

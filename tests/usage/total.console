@@ -1,0 +1,19 @@
+$ slimify check shop/*.whl --max-total-size 2MB
+shop-1.0-py3-none-any.whl (30.8 kB, 5.5 MB with dependencies): 3.5 MB over the total limit of 2.0 MB
+
+With 5 dependencies, it is 5.5 MB to download for Python 3.13 on Linux x86_64.
+
+  Brings in  Saves if dropped
+     4.5 MB            4.2 MB  reports 1.0
+     1.3 MB          981.3 kB  payments 1.0
+   300.6 kB               0 B  dates 1.0
+
+Largest packages:
+     4.0 MB  tables 1.0, needed by reports
+   900.6 kB  crypto 1.0, needed by payments
+   300.6 kB  dates 1.0, needed by payments, reports, shop
+   200.7 kB  reports 1.0, needed by shop
+    80.7 kB  payments 1.0, needed by shop
+
+$ slimify check shop/*.whl --max-total-size 2MB --exclude-dependencies tables
+shop-1.0-py3-none-any.whl (30.8 kB, 1.5 MB with the dependencies that count): ok
