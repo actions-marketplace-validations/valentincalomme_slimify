@@ -21,6 +21,7 @@ A smaller wheel is only worth it if it does the same. This is what slimify does 
 - The standard library of Python is slimmed, and has to stay the same program.
 - An example wheel is slimmed with every combination of settings and installed with pip. Its commands, tracebacks and tests have to give the same result.
 - The test suites of click, more-itertools and tabulate run against their slimmed wheels, and each test has to give the same result as with the original.
+- Slimify slims itself. The slimmed copy has to pass the same tests, and has to turn the original wheel of slimify into the very same slimmed wheel.
 
 ## What it can't know
 
