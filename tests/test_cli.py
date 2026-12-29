@@ -185,3 +185,38 @@ def test_verify_exit_codes(wheel: str, capsys: pytest.CaptureFixture[str]) -> No
     output = capsys.readouterr().out
     assert "greetings.cli: ModuleNotFoundError" in output
     assert output.endswith("Compared 5 modules: 1 changed.\n")
+
+
+def test_check_explains_what_takes_the_space(
+    wheel: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Only when the wheel is too large."""
+    keep = ["--keep", "greetings/tests"]
+    assert main(["check", wheel, *keep]) == 0
+    assert "Made of" not in capsys.readouterr().out
+    assert main(["check", wheel, *keep, "--max-size", "1kB"]) == 1
+    output = capsys.readouterr().out
+    assert "over the limit of 1.0 kB\n\nMade of:\n" in output
+    assert "Largest files:" in output
+
+
+def test_inspect_json_has_the_makeup(
+    wheel: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The parts add up to the wheel."""
+    assert main(["inspect", wheel, "--json"]) == 0
+    [report] = json.loads(capsys.readouterr().out)
+    assert sum(part["size"] for part in report["parts"]) == report["size"]
+    assert {"code", "comments", "docstrings", "tests"} <= {
+        part["kind"] for part in report["parts"]
+    }
+    assert len(report["largest"]) == 5
+
+
+def test_markdown_is_safe(capsys: pytest.CaptureFixture[str]) -> None:
+    """The name of a file can't break the table or add a link."""
+    with TemporaryDirectory() as directory:
+        extra = {"greetings/a|b`[x](y).bin": bytes(range(256)) * 90}
+        wheel = str(build_wheel(Path(directory), extra))
+        assert main(["inspect", wheel, "--markdown"]) == 0
+    assert r"| `greetings/a\|b'[x](y).bin` |" in capsys.readouterr().out

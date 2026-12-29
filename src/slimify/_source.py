@@ -70,6 +70,38 @@ def slim_source(source: bytes, *, comments: bool, docstrings: Docstrings) -> byt
     return result
 
 
+def split_source(source: bytes) -> tuple[bytes, bytes, bytes] | None:
+    """Return the source, without comments, and without docstrings either.
+
+    This is for measuring, so it takes every comment and docstring out, also the ones
+    that slimming would keep. Returns None for source that can't be parsed.
+
+    >>> split_source(b"'Doc.'; x = 1  # one")
+    (b"'Doc.'; x = 1  # one", b"'Doc.'; x = 1", b'; x = 1')
+    """
+    tree = parse(source)
+    if tree is None:
+        return None
+    try:
+        encoding, _ = tokenize.detect_encoding(io.BytesIO(source).readline)
+        text = source.decode(encoding)
+        if "\r" in text.replace("\r\n", "\n"):
+            return None
+        lines = text.split("\n")
+        for number, column in _find_comments(text):
+            lines[number - 1] = lines[number - 1][:column].rstrip()
+        without_comments = "\n".join(lines).encode(encoding)
+        docstrings = filter(None, map(_get_docstring, _documented_nodes(tree)))
+        for node in sorted(docstrings, key=lambda node: -node.lineno):
+            first, last = node.lineno - 1, (node.end_lineno or 0) - 1
+            before = lines[first][: _column(lines[first], node.col_offset)]
+            after = lines[last][_column(lines[last], node.end_col_offset or 0) :]
+            lines[first : last + 1] = [before + after]
+        return source, without_comments, "\n".join(lines).encode(encoding)
+    except (SyntaxError, tokenize.TokenError, UnicodeError, RecursionError):
+        return None
+
+
 def is_same_program(before: bytes, after: bytes, *, docstrings: Docstrings) -> bool:
     """Tell whether two sources have the same syntax tree, on the same lines.
 

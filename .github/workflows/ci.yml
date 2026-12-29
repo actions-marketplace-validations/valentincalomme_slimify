@@ -76,3 +76,34 @@ jobs:
 
       - name: Minimize uv cache
         run: uv cache prune --ci
+
+  action:
+    runs-on: ${{ matrix.os }}-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - macos
+          - windows
+          - ubuntu
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build a wheel
+        run: pipx run build --wheel
+
+      - name: Accept a small wheel
+        uses: ./
+        with:
+          max-size: 1MB
+
+      - name: Refuse a large wheel
+        id: refused
+        uses: ./
+        continue-on-error: true
+        with:
+          max-size: 1kB
+
+      - name: Check that it was refused
+        if: ${{ steps.refused.outcome != 'failure' }}
+        run: exit 1

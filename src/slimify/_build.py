@@ -1,0 +1,40 @@
+"""Build the wheel of a project, with a build tool that is installed."""
+
+import importlib.util
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+
+class BuildError(Exception):
+    """The project could not be built."""
+
+
+def build_wheel(project: Path, directory: Path) -> Path:
+    """Build a wheel in a directory that is empty, and return its path.
+
+    Uses `build` if it is installed next to slimify, and otherwise `uv`.
+    """
+    found = importlib.util.find_spec("build")
+    # Without an origin it is only a directory called build, as setuptools makes.
+    if found is not None and found.origin is not None:
+        command = [sys.executable, "-m", "build", "--wheel", "--outdir", str(directory)]
+    elif uv := shutil.which("uv"):
+        command = [uv, "build", "--wheel", "--out-dir", str(directory)]
+    else:
+        msg = "--build needs a tool to build with, install build or uv"
+        raise BuildError(msg)
+
+    result = subprocess.run(
+        [*command, str(project)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        check=False,
+    )
+    wheels = list(directory.glob("*.whl"))
+    if result.returncode or len(wheels) != 1:
+        output = result.stdout.decode(errors="replace").strip()
+        msg = f"the wheel could not be built:\n{output}"
+        raise BuildError(msg)
+    return wheels[0]
