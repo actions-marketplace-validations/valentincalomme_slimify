@@ -45,6 +45,7 @@ lint:
     uv run lint-imports
     uv run ruff check --no-fix --preview src tests scripts
     uv run ruff format --check src tests scripts
+    uv run python scripts/formats.py changes
 
 # Run the type checker
 [group("check")]
@@ -57,6 +58,16 @@ fix:
     just --fmt
     uv run ruff check --fix --preview src tests scripts
     uv run ruff format src tests scripts
+
+# Check the messages of the commits that are not on main yet
+[group("check")]
+check-commits base="origin/main":
+    uv run --no-project python scripts/formats.py branch {{ quote(base) }}
+
+# Check one commit message. The git hook calls this.
+[private]
+check-message file:
+    @uv run --no-project python scripts/formats.py message {{ quote(file) }}
 
 # Run the tests, with coverage
 [group("test")]
@@ -91,12 +102,12 @@ test-all: (test-on "3.11") (test-on "3.12") (test-on "3.13") (test-on "3.14") (t
 [group("docs")]
 docs:
     uv run pytest tests/usage/test_concise.py tests/usage/test_stubs.py
-    uv run mkdocs build --strict
+    uv run zensical build --clean --strict
 
 # Show the documentation while you work on it
 [group("docs")]
 serve-docs:
-    uv run mkdocs serve
+    uv run zensical serve
 
 # Build the package, and check how PyPI will show it
 [group("release")]
