@@ -43,3 +43,4 @@
 # Documentation
 !/docs/**/
 !/docs/**/*.md
+!/docs/demo.gif

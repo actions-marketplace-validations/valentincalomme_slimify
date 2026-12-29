@@ -22,6 +22,7 @@ uv downloads every version of Python that you don't have yet. [prek](https://pre
 | `just fix` | Fix what the linter can fix, and format the code |
 | `just check-commits` | Check the messages of the commits that are not on `main` yet |
 | `just docs` | Build the documentation |
+| `just record` | Record the terminal again, for the README and the documentation |
 | `just test-on 3.14` | Run the tests on one version of Python |
 | `just test-lowest` | Run the tests on the oldest Python, with the lowest versions that `pyproject.toml` allows |
 | `just test-highest` | Run the tests on the newest Python, with the newest versions that exist |
@@ -31,6 +32,16 @@ uv downloads every version of Python that you don't have yet. [prek](https://pre
 All test commands except `test-all` also take options for pytest, as in `just test-on 3.14 -k badge`. CI calls the same commands.
 
 `test-on`, `test-lowest`, `test-highest`, `test-all` and `test-upcoming` use an environment of their own. They don't change `.venv` or `uv.lock`.
+
+## The terminal recording
+
+`docs/demo.gif` is at the top of the README and the documentation. [VHS](https://github.com/charmbracelet/vhs) makes it from the script `scripts/demo.tape`.
+
+When you push a change to a `.tape` file, the `record` workflow makes the recording again and adds it to your branch as a commit. So you don't need VHS yourself. Run `git pull` before you continue, and look at the new recording in the pull request. If a command in the script fails, so does the workflow. In a fork, turn on Actions first, or run `just record`.
+
+When the output of `slimify inspect` or `slimify slim` changes but the script doesn't, start the [workflow](https://github.com/valentincalomme/slimify/actions/workflows/record.yml) by hand on your branch. No check notices that the recording is old.
+
+To try out a script, use `just record`. It needs VHS 2 or later and ffmpeg.
 
 ## Pull requests and commits
 

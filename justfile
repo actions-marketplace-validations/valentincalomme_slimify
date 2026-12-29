@@ -111,6 +111,11 @@ docs:
 serve-docs:
     uv run zensical serve
 
+# Record the terminal for the README and the documentation. This needs VHS 2 and ffmpeg.
+[group("docs")]
+record:
+    uv run vhs scripts/demo.tape
+
 # Build the package, and check how PyPI will show it
 [group("release")]
 build:
