@@ -24,7 +24,7 @@ These are estimates of the size only. The changed packages were not tested. The 
 --8<-- "tests/usage/concise/pyproject.toml"
 ```
 
-The value of `requires-python` matters: Ruff only suggests syntax that your oldest supported Python understands. The last table is for [Vulture](#find-dead-code).
+The value of `requires-python` matters: Ruff only suggests syntax that your oldest supported Python understands. The last two tables are for [mypy and Vulture](#find-dead-code).
 
 Commit your work first, then run:
 
@@ -98,9 +98,27 @@ Shorter is not always better. Keep the longer version when it is easier to read,
 
 ## Find dead code
 
-Ruff looks at one file at a time. With the configuration above it finds unused imports (`F401`), unused variables (`F841`) and code that was commented out (`ERA001`). It doesn't notice a function that no other file calls.
+Ruff looks at one file at a time. With the configuration above it finds unused imports (`F401`), unused variables (`F841`) and code that was commented out (`ERA001`). Two other tools find what Ruff misses: mypy finds code that can't run, and Vulture finds code that nobody uses.
 
-[Vulture](https://github.com/jendrikseipp/vulture) compares all files. Take this module:
+### Code that can't run
+
+If you use [mypy](https://mypy.readthedocs.io/) already, it can also find dead code. It knows the types, so it notices conditions that can never be true:
+
+```python
+--8<-- "tests/usage/concise/loans.txt"
+```
+
+```console
+--8<-- "tests/usage/concise/mypy.console"
+```
+
+This needs `warn_unreachable`, which is [not part of `--strict`](https://mypy.readthedocs.io/en/stable/command_line.html#cmdoption-mypy-warn-unreachable). With `check_untyped_defs`, mypy also looks inside functions without type hints.
+
+Mypy trusts the hints. If people without a type checker call your function, they can still pass `None`, so decide whether the check protects them before you remove it. Mypy doesn't report branches for other versions of Python or other systems, nor lines that only raise an error.
+
+### Code that nobody uses
+
+Mypy doesn't report a function that is never called. [Vulture](https://github.com/jendrikseipp/vulture) compares all files. Take this module:
 
 ```python
 --8<-- "tests/usage/concise/library.txt"

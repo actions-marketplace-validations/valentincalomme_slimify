@@ -104,6 +104,15 @@ def test_ruff_reports_the_loop(project: Path) -> None:
         assert ("PERF401" in run("ruff check", project)) is found
 
 
+def test_mypy(project: Path) -> None:
+    """Mypy prints what the page shows, and Vulture doesn't find this code."""
+    (project / "src").mkdir()
+    shutil.copy(EXAMPLES / "loans.txt", project / "src" / "loans.py")
+    command, _, output = read("mypy.console").partition("\n")
+    assert run(command.removeprefix("$ "), project) == output
+    assert "unreachable" not in run("vulture", project)
+
+
 @pytest.mark.parametrize("name", ["vulture", "whitelist"])
 def test_vulture(name: str, project: Path) -> None:
     """The commands print what the page shows."""

@@ -16,5 +16,10 @@ extend-select = [
     "UP",   # syntax for older versions of Python
 ]
 
+[tool.mypy]
+files = ["src"]
+warn_unreachable = true
+check_untyped_defs = true
+
 [tool.vulture]
 paths = ["src"]
