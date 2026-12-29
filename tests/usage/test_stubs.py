@@ -12,6 +12,9 @@ import pytest
 from tests.e2e.conftest import Environment
 from tests.e2e.conftest import run as run_checked
 
+# The isolated tests don't have mypy, but `just docs` does.
+pytest.importorskip("mypy")
+
 EXAMPLES = Path(__file__).parent / "stubs"
 # Mypy is often compiled, and then `python -m mypy.stubgen` does not work.
 TOOLS = {
