@@ -6,6 +6,7 @@ nav:
   - Check wheels in CI: ci.md
   - Make a badge: badge.md
   - Use it from Python: python.md
+  - Write less code: concise.md
   - How it stays safe: safety.md
   - Command reference: reference.md
   - Ideas: ideas.md

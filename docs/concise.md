@@ -1,0 +1,165 @@
+# Write less code
+
+Slimify makes a wheel smaller without touching what the code does. This page is about the code itself: constructs that are longer than they need to be, code that nobody uses, and tools that find both.
+
+## What it is worth
+
+Dead code is worth removing, because everyone downloads it and nobody runs it. Shorter constructs hardly change the size of a wheel, because wheels are compressed and repeated patterns compress well. Write them for the people who read the code.
+
+This is what we measured in December 2026, with Ruff 0.16.9, in one wheel of each of the 100 most downloaded packages on PyPI, leaving test files out:
+
+| Change | Median saving | Largest saving |
+| --- | --- | --- |
+| Ruff's fixes for longer constructs, unused imports and unused variables | 0.04% | 4.9% (six) |
+| Without branches for other versions than Python 3.13 | 0% | 15.8% (typing-extensions) |
+| Without branches for other systems than Linux | 0% | 6.7% (filelock) |
+
+These are estimates of the size only. The changed packages were not tested. The last two rows show what is there, not what can go: [most of these wheels need those branches](#code-for-other-versions-and-systems).
+
+## Let Ruff shorten your code
+
+[Ruff](https://docs.astral.sh/ruff/) finds long constructs and rewrites many of them. Add these [groups of rules](https://docs.astral.sh/ruff/rules/) to its configuration:
+
+```toml
+--8<-- "tests/usage/concise/pyproject.toml"
+```
+
+The value of `requires-python` matters: Ruff only suggests syntax that your oldest supported Python understands. The last table is for [Vulture](#find-dead-code).
+
+Commit your work first, then run:
+
+```console
+--8<-- "tests/usage/concise/fix.console"
+```
+
+Ruff calls a fix unsafe when it could change what the code does or drop a comment. Most fixes below are of that kind, so read the changes and run your tests. To see the changes without making them, use `ruff check --diff --unsafe-fixes`. Without `--unsafe-fixes`, Ruff only reports these places.
+
+Ruff made all the changes in the next three examples.
+
+### Conditions
+
+=== "Before"
+
+    ```python
+    --8<-- "tests/usage/concise/conditions.before.txt"
+    ```
+
+=== "After"
+
+    ```python
+    --8<-- "tests/usage/concise/conditions.after.txt"
+    ```
+
+### Collections
+
+=== "Before"
+
+    ```python
+    --8<-- "tests/usage/concise/collections.before.txt"
+    ```
+
+=== "After"
+
+    ```python
+    --8<-- "tests/usage/concise/collections.after.txt"
+    ```
+
+### Syntax from older versions of Python
+
+=== "Before"
+
+    ```python
+    --8<-- "tests/usage/concise/syntax.before.txt"
+    ```
+
+=== "After"
+
+    ```python
+    --8<-- "tests/usage/concise/syntax.after.txt"
+    ```
+
+## Changes to make yourself
+
+Some changes need a person. Ruff reports the loop in `long_titles`, but it doesn't suggest the dataclass or the `Counter`.
+
+=== "Before"
+
+    ```python
+    --8<-- "tests/usage/concise/by_hand.before.txt"
+    ```
+
+=== "After"
+
+    ```python
+    --8<-- "tests/usage/concise/by_hand.after.txt"
+    ```
+
+Shorter is not always better. Keep the longer version when it is easier to read, for example instead of a comprehension with several conditions.
+
+## Find dead code
+
+Ruff looks at one file at a time. With the configuration above it finds unused imports (`F401`), unused variables (`F841`) and code that was commented out (`ERA001`). It doesn't notice a function that no other file calls.
+
+[Vulture](https://github.com/jendrikseipp/vulture) compares all files. Take this module:
+
+```python
+--8<-- "tests/usage/concise/library.txt"
+```
+
+Vulture reports four things:
+
+```console
+--8<-- "tests/usage/concise/vulture.console"
+```
+
+It doesn't report `borrow`, because that name is in `__all__`.
+
+The percentage tells how sure Vulture is that the code is unused. At 60% it only knows that the name appears nowhere else, so check those yourself. Here `old_receipt` can go, but `on_startup` is called by a plugin system. List such names in a file:
+
+```python title="whitelist.py"
+--8<-- "tests/usage/concise/whitelist.txt"
+```
+
+Pass that file along, and the name is no longer reported:
+
+```console
+--8<-- "tests/usage/concise/whitelist.console"
+```
+
+Some advice:
+
+- Check only the source, not the tests. Otherwise a function that only its own test uses looks alive.
+- Before you remove a public name, remember that other packages may use it. Deprecate it first.
+- Run Vulture again after removing code, because that can leave more code unused.
+- Vulture's exit code is 3 when it finds something, so it can fail a build. Start with `--min-confidence 90` if the whole list is too much at once.
+
+Whole files can be dead weight too. [`slimify inspect`](index.md#quick-start) lists the ones that a wheel can do without.
+
+## Code for other versions and systems
+
+Code often has branches for older versions of Python. Once you no longer support those versions, the branches are dead. Raise `requires-python`, and the same Ruff commands remove them:
+
+=== "Before"
+
+    ```python
+    --8<-- "tests/usage/concise/versions.before.txt"
+    ```
+
+=== "After"
+
+    ```python
+    --8<-- "tests/usage/concise/versions.after.txt"
+    ```
+
+Dependencies can be limited in the same way. With `tomli; python_version < "3.11"`, only the people who need the backport download it.
+
+As long as you support several versions, your source needs every branch. Whether a wheel does depends on its name:
+
+| Name of the wheel ends in | Runs on | Branches it needs |
+| --- | --- | --- |
+| `py3-none-any.whl` | every Python 3 that `requires-python` allows, on every system | all of them |
+| `cp313-cp313-win_amd64.whl` | CPython 3.13 on Windows | only those for that version and system |
+
+In a wheel of the second kind, a branch for Python 3.11 or for Linux never runs. Slimify does not remove such branches.
+
+In our measurement those wheels had little to gain. Of the 100 wheels, 28 were made for a specific system, and these branches were at most 0.3% of their size. The large savings in the first table are all in `py3-none-any` wheels, which need every branch.

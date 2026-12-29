@@ -1,0 +1,23 @@
+import json
+
+__all__ = ["borrow"]
+
+
+def borrow(title, member):
+    if title in member.books:
+        raise ValueError("already borrowed")
+        member.books.remove(title)
+    member.books.append(title)
+    return receipt(title)
+
+
+def receipt(title):
+    return f"Enjoy {title}!"
+
+
+def old_receipt(title):
+    return "Enjoy " + title + "!"
+
+
+def on_startup():
+    print("Found by name, by a plugin system")

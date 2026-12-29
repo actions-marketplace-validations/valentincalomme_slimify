@@ -1,0 +1,4 @@
+$ vulture src whitelist.py
+src/library.py:1: unused import 'json' (90% confidence)
+src/library.py:9: unreachable code after 'raise' (100% confidence)
+src/library.py:18: unused function 'old_receipt' (60% confidence)

@@ -30,6 +30,9 @@
 !/tests/usage/*.console
 !/tests/usage/*.toml
 !/tests/usage/docstrings/*.txt
+!/tests/usage/concise/*.console
+!/tests/usage/concise/*.toml
+!/tests/usage/concise/*.txt
 
 # Documentation
 !/docs/**/*.md

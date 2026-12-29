@@ -1,0 +1,3 @@
+from library import on_startup
+
+on_startup  # called by the plugin system
