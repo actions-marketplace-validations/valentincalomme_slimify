@@ -90,7 +90,7 @@ test-all: (test-on "3.11") (test-on "3.12") (test-on "3.13") (test-on "3.14") (t
 # Build the documentation, and test the examples that need tools the isolated tests lack
 [group("docs")]
 docs:
-    uv run pytest tests/usage/test_concise.py
+    uv run pytest tests/usage/test_concise.py tests/usage/test_stubs.py
     uv run mkdocs build --strict
 
 # Show the documentation while you work on it

@@ -36,6 +36,9 @@
 !/tests/usage/concise/*.toml
 !/tests/usage/concise/*.txt
 !/tests/usage/code/*.txt
+!/tests/usage/stubs/*.console
+!/tests/usage/stubs/*.toml
+!/tests/usage/stubs/*.txt
 
 # Documentation
 !/docs/**/*.md

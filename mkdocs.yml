@@ -10,12 +10,14 @@ nav:
   - Make a badge: badge.md
   - Use it from Python: python.md
   - Write less code: concise.md
+  - Ship type stubs separately: stubs.md
   - How it stays safe: safety.md
   - Command reference: reference.md
   - Ideas: ideas.md
 theme:
   name: material
 markdown_extensions:
+  - admonition
   - pymdownx.highlight
   - pymdownx.superfences
   - pymdownx.tabbed:
