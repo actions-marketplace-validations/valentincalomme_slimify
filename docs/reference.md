@@ -13,6 +13,8 @@ Show what wheels are made of, list the unnecessary files, and estimate the savin
 | Option | Meaning |
 | --- | --- |
 | `--build` | build the wheel of the project in the current directory, and use that |
+| `--dependencies` | show how much is downloaded along with each wheel, and because of which dependency |
+| `--extras NAMES` | count the dependencies of these extras too |
 | `--markdown` | print what the wheels are made of as Markdown tables |
 | `--keep PATTERN` | leave these files alone, can be repeated |
 | `--remove PATTERN` | count these files too, can be repeated |

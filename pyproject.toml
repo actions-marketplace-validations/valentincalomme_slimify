@@ -28,6 +28,7 @@ dev-dependencies = [
     "import-linter >= 2.0",
     "mkdocs-material >= 9.5.33",
     "mypy >= 1.11.2",
+    "pip >= 24.0",
     "pre-commit >= 3.8.0",
     "pyright>=1.1.377",
     "pytest >= 8.3.2",

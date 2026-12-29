@@ -10,7 +10,7 @@ import pytest
 
 from slimify.cli import main
 from tests.conftest import MakeWheel
-from tests.demo import build_wheel
+from tests.demo import build_package, build_wheel
 
 FILES = {
     "demo/__init__.py": "",
@@ -269,3 +269,33 @@ def test_diagnose_nothing(tmp_path: Path, capsys: pytest.CaptureFixture[str]) ->
     output = capsys.readouterr().out
     assert "Nothing breaks." in output
     assert "can't be imported here:\n  greetings.broken" in output
+
+
+def test_inspect_dependencies(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The dependencies are in every kind of output, but only when asked for."""
+    monkeypatch.setenv("PIP_NO_INDEX", "1")
+    monkeypatch.setenv("PIP_FIND_LINKS", str(tmp_path))
+    size = build_package(tmp_path, "other", 5000).stat().st_size
+    wheel = str(build_package(tmp_path, "app", 10, ["other; extra == 'more'"]))
+
+    assert main(["inspect", wheel, "--dependencies"]) == 0
+    assert "No dependencies, for Python 3" in capsys.readouterr().out
+
+    more = ["inspect", wheel, "--dependencies", "--extras", "more"]
+    assert main(more) == 0
+    assert "With 1 dependency, it is" in capsys.readouterr().out
+    assert main([*more, "--markdown"]) == 0
+    assert "| `other 1.0` | 5" in capsys.readouterr().out
+    assert main([*more, "--json"]) == 0
+    [report] = json.loads(capsys.readouterr().out)
+    assert report["dependencies"]["size"] == size
+    assert report["dependencies"]["packages"][0]["needed_by"] == ["app"]
+
+    assert main(["inspect", wheel, "--json"]) == 0
+    assert "dependencies" not in json.loads(capsys.readouterr().out)[0]
+    assert main(["inspect", wheel, "--extras", "more"]) == 2
+    assert "only makes sense with" in capsys.readouterr().err
+    assert main(["inspect", wheel, "--dependencies", "--extras", "nope"]) == 2
+    assert "no extra called 'nope'" in capsys.readouterr().err

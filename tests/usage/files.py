@@ -3,7 +3,7 @@
 import shutil
 from pathlib import Path
 
-from tests.demo import build_wheel
+from tests.demo import build_package, build_wheel
 
 HERE = Path(__file__).parent
 
@@ -24,5 +24,21 @@ def prepare(directory: Path, *settings: str) -> None:
     """Fill a directory."""
     build_wheel(directory / "dist")
     build_wheel(directory / "shell", {"greetings/shell.py": SHELL})
+    # A web shop, with the packages that it needs.
+    build_package(
+        directory / "shop",
+        "shop",
+        30_000,
+        ["payments", "reports", "dates", "translations; extra == 'languages'"],
+    )
+    for name, size, requires in [
+        ("payments", 80_000, ["dates", "crypto"]),
+        ("reports", 200_000, ["dates", "tables"]),
+        ("dates", 300_000, []),
+        ("crypto", 900_000, []),
+        ("tables", 4_000_000, []),
+        ("translations", 50_000, []),
+    ]:
+        build_package(directory / "packages", name, size, requires)
     for name in settings:
         shutil.copy(HERE / name, directory)

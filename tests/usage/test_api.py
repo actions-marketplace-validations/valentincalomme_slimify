@@ -41,6 +41,20 @@ def test_inspect() -> None:
     assert len(tests) == 3
 
 
+def test_dependencies(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Find out what else gets downloaded."""
+    monkeypatch.setenv("PIP_NO_INDEX", "1")
+    monkeypatch.setenv("PIP_FIND_LINKS", str(Path("packages").resolve()))
+    # --8<-- [start:dependencies]
+    from slimify.dependencies import measure_dependencies
+
+    dependencies = measure_dependencies("shop/shop-1.0-py3-none-any.whl")
+    for direct in dependencies.direct:
+        print(direct.package.name, direct.total, direct.freed)
+    # --8<-- [end:dependencies]
+    assert len(dependencies.packages) == 5
+
+
 def test_verify() -> None:
     """Compare two wheels."""
     # --8<-- [start:verify]

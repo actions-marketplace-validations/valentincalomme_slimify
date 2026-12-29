@@ -13,6 +13,12 @@ from typing import TypeVar
 from slimify import __version__
 from slimify._build import BuildError, build_wheel
 from slimify.badge import badge_json, badge_markdown
+from slimify.dependencies import (
+    Dependencies,
+    DependencyError,
+    Package,
+    measure_dependencies,
+)
 from slimify.diagnosis import (
     Diagnosis,
     DiagnosisError,
@@ -75,7 +81,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         settings = load_settings(given, config=getattr(options, "config", None))
         return int(options.run(options, settings))
-    except (SettingsError, InvalidWheelError, BuildError, DiagnosisError) as error:
+    except (
+        SettingsError,
+        InvalidWheelError,
+        BuildError,
+        DiagnosisError,
+        DependencyError,
+    ) as error:
         return _fail(str(error))
     except OSError as error:
         name = f"{error.filename}: " if error.filename else ""
@@ -141,6 +153,18 @@ def build_parser() -> argparse.ArgumentParser:
         "--markdown",
         action="store_true",
         help="print what the wheels are made of as Markdown tables",
+    )
+
+    inspect.add_argument(
+        "--dependencies",
+        action="store_true",
+        help="show how much is downloaded along with each wheel, and because of which "
+        "dependency; asks pip what it would install here",
+    )
+    inspect.add_argument(
+        "--extras",
+        metavar="NAMES",
+        help="count the dependencies of these extras too, separated by commas",
     )
 
     slim = commands.add_parser(
@@ -266,12 +290,17 @@ def _add_output_options(
 
 
 def _inspect(options: argparse.Namespace, settings: Settings) -> int:
+    if options.extras and not options.dependencies:
+        msg = "--extras only makes sense with --dependencies"
+        raise SettingsError(msg)
+    extras = [e.strip() for e in (options.extras or "").split(",") if e.strip()]
     with _find_wheels(options) as wheels:
         reports, code = _for_each_wheel(
             wheels,
             lambda wheel: (
                 inspect_wheel(wheel, settings),
                 measure_wheel(wheel, settings),
+                measure_dependencies(wheel, extras) if options.dependencies else None,
             ),
         )
     if options.json:
@@ -546,7 +575,12 @@ def _for_each_wheel(
     for wheel in [path for given in wheels for path in glob.glob(given) or [given]]:
         try:
             results.append(action(wheel))
-        except (InvalidWheelError, SettingsError, OSError) as error:
+        except (
+            InvalidWheelError,
+            SettingsError,
+            DependencyError,
+            OSError,
+        ) as error:
             reason = error.strerror if isinstance(error, OSError) else None
             code = _fail(f"{wheel}: {reason or error}")
     return results, code
@@ -557,8 +591,10 @@ def _fail(message: str) -> int:
     return 2
 
 
-def _as_dict(report: Report, makeup: Makeup) -> dict[str, object]:
-    return {
+def _as_dict(
+    report: Report, makeup: Makeup, dependencies: Dependencies | None
+) -> dict[str, object]:
+    result = {
         "wheel": str(report.wheel),
         "size": report.size,
         "savings": report.savings,
@@ -592,6 +628,31 @@ def _as_dict(report: Report, makeup: Makeup) -> dict[str, object]:
             for file in makeup.largest
         ],
     }
+    if dependencies is not None:
+        result["dependencies"] = {
+            "environment": dependencies.environment,
+            "size": dependencies.size,
+            "direct": [
+                {
+                    "name": direct.package.name,
+                    "version": direct.package.version,
+                    "total": direct.total,
+                    "freed": direct.freed,
+                    "freed_packages": direct.freed_packages,
+                }
+                for direct in dependencies.direct
+            ],
+            "packages": [
+                {
+                    "name": package.name,
+                    "version": package.version,
+                    "size": package.size,
+                    "needed_by": list(package.needed_by),
+                }
+                for package in dependencies.packages
+            ],
+        }
+    return result
 
 
 def _slim_as_dict(report: SlimReport) -> dict[str, object]:
@@ -660,10 +721,19 @@ def _shortened(entries: Sequence[str], *, show_all: bool) -> list[str]:
     return lines
 
 
-def _as_text(report: Report, makeup: Makeup, *, show_all: bool) -> str:
+def _as_text(
+    report: Report,
+    makeup: Makeup,
+    dependencies: Dependencies | None,
+    *,
+    show_all: bool,
+) -> str:
     size, installed = _format_size(report.size), _format_size(makeup.installed_size)
     lines = [f"{_printable(report.wheel.name)} ({size}, {installed} installed)", ""]
     lines += [*_makeup_section(makeup), ""]
+    if dependencies is not None:
+        section = _dependencies_section(dependencies, report.size, show_all=show_all)
+        lines += [*section, ""]
     for category, title in TITLES.items():
         files = [file for file in report.flagged if file.category is category]
         if files:
@@ -698,7 +768,50 @@ def _makeup_section(makeup: Makeup) -> list[str]:
     return lines
 
 
-def _as_markdown(report: Report, makeup: Makeup) -> str:
+def _dependencies_section(
+    dependencies: Dependencies, size: int, *, show_all: bool
+) -> list[str]:
+    if not dependencies.packages:
+        return [f"No dependencies, for {dependencies.environment}."]
+    lines = [f"With {_dependencies_summary(dependencies, size)}.", ""]
+    lines += ["  Brings in  Saves if dropped"]
+    rows = [
+        f"  {_format_size(d.total):>9}  {_format_size(d.freed):>16}  "
+        f"{_name_package(d.package)}"
+        for d in dependencies.direct
+    ]
+    lines += _limited(rows, show_all=show_all)
+    lines += ["", "Largest packages:"]
+    rows = [
+        f"  {_format_size(package.size):>9}  {_name_package(package)}, "
+        f"needed by {_printable(', '.join(package.needed_by))}"
+        for package in dependencies.packages
+    ]
+    return [*lines, *_limited(rows, show_all=show_all)]
+
+
+def _dependencies_summary(dependencies: Dependencies, size: int) -> str:
+    count = len(dependencies.packages)
+    return (
+        f"{count} {'dependency' if count == 1 else 'dependencies'}, it is "
+        f"{_format_size(size + dependencies.size)} to download "
+        f"for {dependencies.environment}"
+    )
+
+
+def _name_package(package: Package) -> str:
+    return _printable(f"{package.name} {package.version}")
+
+
+def _limited(rows: Sequence[str], *, show_all: bool) -> list[str]:
+    shown = rows if show_all else rows[:SHOWN_PER_CATEGORY]
+    hidden = len(rows) - len(shown)
+    return [*shown, *([f"  and {hidden} more (use --all)"] if hidden else [])]
+
+
+def _as_markdown(
+    report: Report, makeup: Makeup, dependencies: Dependencies | None
+) -> str:
     size, installed = _format_size(report.size), _format_size(makeup.installed_size)
     lines = [
         f"### {_markdown_code(report.wheel.name)}",
@@ -719,6 +832,19 @@ def _as_markdown(report: Report, makeup: Makeup) -> str:
         f"| {_markdown_code(file.path)} | {_format_size(file.size)} |"
         for file in makeup.largest
     ]
+    if dependencies is not None and dependencies.packages:
+        lines += [
+            "",
+            f"With {_dependencies_summary(dependencies, report.size)}.",
+            "",
+            "| Dependency | Brings in | Saves if dropped |",
+            "| --- | ---: | ---: |",
+        ]
+        lines += [
+            f"| {_markdown_code(_name_package(direct.package))} "
+            f"| {_format_size(direct.total)} | {_format_size(direct.freed)} |"
+            for direct in dependencies.direct
+        ]
     if report.flagged:
         lines += [
             "",
