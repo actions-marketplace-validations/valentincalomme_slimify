@@ -1,6 +1,11 @@
 # Pushing a tag such as v0.2.0 publishes that version to PyPI and makes a GitHub release.
 # PyPI trusts this workflow, with the environment "pypi", so no token is stored anywhere.
 # The steps of a release are in CONTRIBUTING.md.
+#
+# Actions are pinned to a commit, not to a version tag such as v7. The owner of an action
+# can move a tag to other code at any time, and so can someone who takes over their account.
+# That code would then run here, where it can publish to PyPI. A commit never changes.
+# The comment behind it says which version it is, and Dependabot updates both.
 name: release
 
 on:
@@ -29,8 +34,16 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Set up uv and just
-        run: pipx install "uv==0.14.0" && pipx install "rust-just==1.60.0"
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.14.0"
+          require-checksums: true
+          # Nothing from an earlier run may end up in what is published
+          enable-cache: false
+
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
+        with:
+          just-version: "1.60.0"
 
       - name: Check the tag
         run: just check-tag "$GITHUB_REF_NAME"
