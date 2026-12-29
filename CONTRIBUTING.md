@@ -28,6 +28,8 @@ All test commands except `test-all` also take options for pytest, as in `just te
 
 If people who use slimify will notice your change, describe it in the same pull request, with `just change added 12`. That makes a small file in [changes](changes/README.md), so two pull requests never change the same lines. [towncrier](https://towncrier.readthedocs.io) puts them together at a release.
 
+You can also write the file by hand, without installing anything: `changes/12.added.md`, with one sentence in it.
+
 `just changes` shows what the changelog will say. That text becomes the release notes on GitHub, and the [changelog page](docs/changelog.md) of the documentation.
 
 ## Releasing
