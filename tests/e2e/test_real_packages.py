@@ -2,6 +2,8 @@
 
 import hashlib
 import tarfile
+import time
+import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -86,8 +88,17 @@ PACKAGES = [
 def download(file: tuple[str, str], directory: Path) -> Path:
     """Download a file from PyPI, and check that it is the expected one."""
     location, expected = file
-    with urllib.request.urlopen(f"{HOST}/{location}", timeout=60) as response:
-        data: bytes = response.read()
+    data = b""
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(f"{HOST}/{location}", timeout=60) as response:
+                data = response.read()
+            break
+        except urllib.error.URLError:
+            # The network of a CI runner is sometimes gone for a moment.
+            if attempt == 2:
+                raise
+            time.sleep(5)
     assert hashlib.sha256(data).hexdigest() == expected
     path = directory / location.rsplit("/", 1)[1]
     path.write_bytes(data)

@@ -3,6 +3,16 @@
 SRC_DIR = src/
 TESTS_DIR = tests/
 
+# The supported versions, oldest first. The upcoming one has no final release yet.
+PYTHONS = 3.11 3.12 3.13 3.14 3.15
+OLDEST_PYTHON = 3.11
+NEWEST_PYTHON = 3.15
+UPCOMING_PYTHON = 3.16
+
+# Runs in an environment of its own, and leaves .venv and uv.lock as they are
+ISOLATED = uv run --isolated --no-default-groups --group test
+PYTEST = pytest --doctest-modules
+
 MODULES = ${SRC_DIR} ${TESTS_DIR}
 
 # Required .PHONY targets
@@ -42,7 +52,7 @@ upgrade:
 
 #------------------------------------- CI scripts -------------------------------------#
 
-.PHONY: ci fix qa test docs
+.PHONY: ci fix qa test docs test-all test-lowest test-highest test-upcoming
 
 # Run a local CI pipeline
 ci: qa docs test build
@@ -57,6 +67,27 @@ qa:
 # Run tests (including doctests) and compute coverage
 test:
 	uv run pytest --cov=${SRC_DIR} --doctest-modules
+
+# Run tests on one Python version, for example: make test-3.14
+# uv downloads that version if needed
+test-3.%:
+	${ISOLATED} --python 3.$* ${PYTEST}
+
+# Run tests with the lowest versions that pyproject.toml allows
+test-lowest:
+	${ISOLATED} --python ${OLDEST_PYTHON} --resolution lowest-direct ${PYTEST}
+
+# Run tests with the newest versions that exist, instead of those in uv.lock
+test-highest:
+	${ISOLATED} --python ${NEWEST_PYTHON} --upgrade ${PYTEST}
+
+# Run tests on the upcoming Python, where using something deprecated is an error
+test-upcoming:
+	${ISOLATED} --python ${UPCOMING_PYTHON} --upgrade ${PYTEST} \
+		-W error::DeprecationWarning -W error::PendingDeprecationWarning
+
+# Run tests on every supported version, and with the lowest and newest dependencies
+test-all: $(addprefix test-,${PYTHONS}) test-lowest test-highest
 
 # Build the documentation and break on any warnings/errors
 docs:

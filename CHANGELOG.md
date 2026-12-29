@@ -13,4 +13,4 @@
 - Add `slimify diagnose`, which finds the docstrings and files that a package breaks without, and shows what needs them.
 - Add `slimify badge`, which makes a badge with the percentage saved.
 - Read settings from `slimify.toml`, `.slimify.toml`, `pyproject.toml` and environment variables.
-- Support Python 3.11.
+- Support Python 3.11, 3.14 and 3.15.

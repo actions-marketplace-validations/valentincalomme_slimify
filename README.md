@@ -100,6 +100,10 @@ Changing docstrings is not safe for every package. For example, `import numpy.ma
 - [How it stays safe](https://github.com/valentincalomme/slimify/blob/main/docs/safety.md)
 - [Command reference](https://github.com/valentincalomme/slimify/blob/main/docs/reference.md)
 
+## Contributing
+
+See [CONTRIBUTING.md](https://github.com/valentincalomme/slimify/blob/main/CONTRIBUTING.md) for the commands that run the tests and linters.
+
 ## License
 
 [MIT](https://github.com/valentincalomme/slimify/blob/main/LICENSE)

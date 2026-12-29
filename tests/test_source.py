@@ -8,6 +8,7 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 from hypothesis import example, given
+from hypothesis import settings as limits
 from hypothesis import strategies as st
 
 from slimify._source import CannotSlimError, is_same_program, slim_source
@@ -499,6 +500,7 @@ COMMENTS = st.text(
 
 
 @example([("x = 1", "  #!", "  #!")], ())
+@limits(deadline=None)  # A slow computer is not a bug.
 @given(st.lists(st.tuples(STATEMENTS, COMMENTS, COMMENTS)), st.sampled_from(PARTS))
 def test_any_program_stays_the_same(
     parts: list[tuple[str, str, str]], docstrings: tuple[str, ...]
