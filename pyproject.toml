@@ -38,9 +38,9 @@ dev = [
 ]
 # The guide about writing less code shows the output of mypy and vulture.
 docs = [
-    "mkdocs-material >= 9.5.33",
     "mypy >= 2.5",
     "vulture >= 2.14",
+    "zensical >= 0.1.8",
 ]
 lint = [
     "import-linter >= 2.0",
