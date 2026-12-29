@@ -17,6 +17,7 @@ from slimify.dependencies import (
     Dependencies,
     DependencyError,
     Package,
+    download_wheel,
     measure_dependencies,
 )
 from slimify.diagnosis import (
@@ -156,16 +157,18 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     inspect.add_argument(
+        "--package",
+        metavar="NAME",
+        help="download the wheel of a package and use that, for example rich or "
+        "'rich==15.0.0'",
+    )
+    inspect.add_argument(
         "--dependencies",
         action="store_true",
         help="show how much is downloaded along with each wheel, and because of which "
         "dependency; asks pip what it would install here",
     )
-    inspect.add_argument(
-        "--extras",
-        metavar="NAMES",
-        help="count the dependencies of these extras too, separated by commas",
-    )
+    _add_extras(inspect)
 
     slim = commands.add_parser(
         "slim",
@@ -201,6 +204,23 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument(
         "--max-size", metavar="SIZE", help="the largest size allowed, such as 500kB"
     )
+    check.add_argument(
+        "--max-total-size",
+        metavar="SIZE",
+        help="the largest size allowed for the wheel and its dependencies together; "
+        "asks pip what it would install here",
+    )
+    check.add_argument(
+        "--include-dependencies",
+        metavar="NAMES",
+        help="count only these for the total, with everything that they need",
+    )
+    check.add_argument(
+        "--exclude-dependencies",
+        metavar="NAMES",
+        help="don't count these for the total, nor what only they need",
+    )
+    _add_extras(check)
 
     verify = commands.add_parser(
         "verify",
@@ -274,6 +294,14 @@ def _add_wheels(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def _add_extras(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--extras",
+        metavar="NAMES",
+        help="count the dependencies of these extras too, separated by commas",
+    )
+
+
 def _add_output_options(
     parser: argparse.ArgumentParser,
 ) -> argparse._MutuallyExclusiveGroup:
@@ -290,10 +318,7 @@ def _add_output_options(
 
 
 def _inspect(options: argparse.Namespace, settings: Settings) -> int:
-    if options.extras and not options.dependencies:
-        msg = "--extras only makes sense with --dependencies"
-        raise SettingsError(msg)
-    extras = [e.strip() for e in (options.extras or "").split(",") if e.strip()]
+    extras = _read_extras(options, "--dependencies", needed=options.dependencies)
     with _find_wheels(options) as wheels:
         reports, code = _for_each_wheel(
             wheels,
@@ -313,16 +338,29 @@ def _inspect(options: argparse.Namespace, settings: Settings) -> int:
     return code
 
 
+def _read_extras(options: argparse.Namespace, other: str, *, needed: bool) -> list[str]:
+    if options.extras and not needed:
+        msg = f"--extras only makes sense with {other}"
+        raise SettingsError(msg)
+    return [e.strip() for e in (options.extras or "").split(",") if e.strip()]
+
+
 @contextmanager
 def _find_wheels(options: argparse.Namespace) -> Iterator[list[str]]:
-    """Return the wheels that were given, or build one that is removed afterwards."""
-    if options.build == bool(options.wheels):
+    """Return the wheels that were given, or make one that is removed afterwards."""
+    package = getattr(options, "package", None)
+    if [bool(options.wheels), options.build, package is not None].count(True) != 1:
         msg = "give the wheels to look at, or --build to build one"
+        if "package" in options:
+            msg = f"{msg}, or --package to download one"
         raise SettingsError(msg)
-    if not options.build:
+    if options.wheels:
         yield options.wheels
         return
     with TemporaryDirectory(prefix="slimify-") as directory:
+        if package is not None:
+            yield [str(download_wheel(package, Path(directory)))]
+            return
         yield [str(build_wheel(Path.cwd(), Path(directory)))]
 
 
@@ -348,9 +386,11 @@ def _slim(options: argparse.Namespace, settings: Settings) -> int:
 
 
 def _check(options: argparse.Namespace, settings: Settings) -> int:
+    has_total = settings.max_total_size is not None
+    extras = _read_extras(options, "--max-total-size", needed=has_total)
     with _find_wheels(options) as wheels:
         results, code = _for_each_wheel(
-            wheels, lambda wheel: _check_wheel(wheel, settings)
+            wheels, lambda wheel: _check_wheel(wheel, settings, extras)
         )
     for text, passed in results:
         print(text)
@@ -358,18 +398,39 @@ def _check(options: argparse.Namespace, settings: Settings) -> int:
     return code
 
 
-def _check_wheel(wheel: str, settings: Settings) -> tuple[str, bool]:
+def _check_wheel(
+    wheel: str, settings: Settings, extras: Sequence[str]
+) -> tuple[str, bool]:
     report = inspect_wheel(wheel, settings)
-    problems, details = [], []
+    problems: list[str] = []
+    details: list[str] = []
+    size = _format_size(report.size)
     if settings.max_size is not None and report.size > settings.max_size:
         limit = _format_size(settings.max_size)
         excess = _format_size(report.size - settings.max_size)
         problems.append(f"{excess} over the limit of {limit}")
         details = ["", *_makeup_section(measure_wheel(wheel, settings))]
+    if settings.max_total_size is not None:
+        included = settings.include_dependencies
+        excluded = settings.exclude_dependencies
+        dependencies = measure_dependencies(wheel, extras, included, excluded)
+        total = report.size + dependencies.counted_size
+        some = len(dependencies.counted) < len(dependencies.packages)
+        which = "the dependencies that count" if some else "dependencies"
+        size = f"{size}, {_format_size(total)} with {which}"
+        if total > settings.max_total_size:
+            limit = _format_size(settings.max_total_size)
+            excess = _format_size(total - settings.max_total_size)
+            problems.append(f"{excess} over the total limit of {limit}")
+            section = _dependencies_section(dependencies, report.size, show_all=False)
+            details += ["", *section]
+        if missing := dependencies.missing([*included, *excluded]):
+            names = _printable(", ".join(missing))
+            details += ["", f"Not among the dependencies here: {names}"]
     if report.flagged:
-        count, size = _count(report.flagged), _format_size(report.savings)
-        problems.append(f"{count} to remove ({size}), see slimify inspect")
-    name = f"{_printable(report.wheel.name)} ({_format_size(report.size)})"
+        count, savings = _count(report.flagged), _format_size(report.savings)
+        problems.append(f"{count} to remove ({savings}), see slimify inspect")
+    name = f"{_printable(report.wheel.name)} ({size})"
     lines = [f"{name}: {'; '.join(problems) or 'ok'}", *details]
     return "\n".join(lines), not problems
 
@@ -773,7 +834,11 @@ def _dependencies_section(
 ) -> list[str]:
     if not dependencies.packages:
         return [f"No dependencies, for {dependencies.environment}."]
-    lines = [f"With {_dependencies_summary(dependencies, size)}.", ""]
+    lines = [f"With {_dependencies_summary(dependencies, size)}."]
+    if skipped := len(dependencies.packages) - len(dependencies.counted):
+        counted = _format_size(size + dependencies.counted_size)
+        lines.append(f"Without the {skipped} that you don't count, it is {counted}.")
+    lines.append("")
     lines += ["  Brings in  Saves if dropped"]
     rows = [
         f"  {_format_size(d.total):>9}  {_format_size(d.freed):>16}  "
@@ -785,6 +850,7 @@ def _dependencies_section(
     rows = [
         f"  {_format_size(package.size):>9}  {_name_package(package)}, "
         f"needed by {_printable(', '.join(package.needed_by))}"
+        f"{'' if package in dependencies.counted else ' (not counted)'}"
         for package in dependencies.packages
     ]
     return [*lines, *_limited(rows, show_all=show_all)]

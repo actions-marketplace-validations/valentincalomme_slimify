@@ -7,7 +7,7 @@ import tokenize
 from pathlib import Path, PurePosixPath
 
 import pytest
-from hypothesis import given
+from hypothesis import example, given
 from hypothesis import strategies as st
 
 from slimify._source import CannotSlimError, is_same_program, slim_source
@@ -498,6 +498,7 @@ COMMENTS = st.text(
 ).map("  #{}".format)
 
 
+@example([("x = 1", "  #!", "  #!")], ())
 @given(st.lists(st.tuples(STATEMENTS, COMMENTS, COMMENTS)), st.sampled_from(PARTS))
 def test_any_program_stays_the_same(
     parts: list[tuple[str, str, str]], docstrings: tuple[str, ...]
@@ -514,6 +515,8 @@ def test_any_program_stays_the_same(
         token.string
         for token in tokenize.generate_tokens(io.StringIO(result.decode()).readline)
         if token.type == tokenize.COMMENT
+        # This is how a script starts, so it has to stay.
+        and not (token.start == (1, 0) and token.string.startswith("#!"))
     ]
     assert not [text for text in left if "slimify" not in text and text.isascii()]
 

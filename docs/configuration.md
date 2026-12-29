@@ -42,7 +42,10 @@ Separate values with commas, as in `SLIMIFY_KEEP="greetings/tests/*,greetings/do
 | `keep` | `SLIMIFY_KEEP` | patterns of files to leave alone | none |
 | `remove` | `SLIMIFY_REMOVE` | patterns of extra files to remove | none |
 | `max-size` | `SLIMIFY_MAX_SIZE` | a size such as `500kB` or `2MB`, for `slimify check` | no limit |
+| `max-total-size` | `SLIMIFY_MAX_TOTAL_SIZE` | the same, for the wheel and its dependencies together | no limit |
+| `include-dependencies` | `SLIMIFY_INCLUDE_DEPENDENCIES` | names of packages, the only ones to count for the total | all |
+| `exclude-dependencies` | `SLIMIFY_EXCLUDE_DEPENDENCIES` | names of packages that don't count for the total | none |
 
-[Slim a wheel](slimming.md) explains all but the last, and [Limit the size](limits.md) explains `max-size`.
+[Slim a wheel](slimming.md) explains the first four, and [Limit the size](limits.md) explains the others.
 
 A list replaces the list from a lower place, it does not add to it. Use `none` to empty one, as in `--comments none`. In a file, a list with one value can also be written as text, as in `comments = "all"`.

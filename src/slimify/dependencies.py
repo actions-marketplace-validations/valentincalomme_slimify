@@ -11,7 +11,7 @@ import sys
 import tempfile
 import urllib.parse
 import urllib.request
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -25,6 +25,7 @@ __all__ = [
     "DependencyError",
     "DirectDependency",
     "Package",
+    "download_wheel",
     "measure_dependencies",
 ]
 
@@ -76,6 +77,8 @@ class Dependencies:
     """All of them, largest first."""
     direct: tuple[DirectDependency, ...]
     """The ones that the wheel asks for, largest savings first."""
+    counted: tuple[Package, ...]
+    """The ones that count, after including and excluding some."""
     environment: str
     """What the packages were chosen for, such as `Python 3.13 on Linux x86_64`."""
 
@@ -84,19 +87,35 @@ class Dependencies:
         """Size of all downloads together, without the wheel itself."""
         return sum(package.size for package in self.packages)
 
+    @property
+    def counted_size(self) -> int:
+        """Size of the downloads that count."""
+        return sum(package.size for package in self.counted)
+
+    def missing(self, names: Iterable[str]) -> list[str]:
+        """Return the names that are not among the dependencies."""
+        found = {_normalize(package.name) for package in self.packages}
+        return [name for name in names if _normalize(name) not in found]
+
 
 Node = tuple[str, str]
 """A package and one of its extras, or an empty string for the package itself."""
 
 
 def measure_dependencies(
-    wheel: str | os.PathLike[str], extras: Iterable[str] = ()
+    wheel: str | os.PathLike[str],
+    extras: Iterable[str] = (),
+    include: Collection[str] = (),
+    exclude: Collection[str] = (),
 ) -> Dependencies:
     """Find out what gets installed along with a wheel, and how large that is.
 
     This asks pip what it would install in an empty environment, for the Python and
     system that slimify runs on. Nothing is installed, and no code of the packages is
     run. It uses the package index that pip is set up for.
+
+    With `include`, only those packages count, with everything that they need. What
+    is in `exclude` doesn't count, and neither does what only those need.
 
     Raises `DependencyError` if that fails, `InvalidWheelError` if the file is not a
     wheel, and `OSError` if it can't be opened.
@@ -169,8 +188,22 @@ def measure_dependencies(
                 freed_packages=len(freed),
             )
         )
+    excluded = {_normalize(name) for name in exclude}
+    included = {_normalize(name) for name in include}
+    allowed = edges.reach(start, lambda _, other: other[0] in excluded)
+    counted = {name for name, _ in allowed}
+    if included:
+        nodes = [node for node in edges.reach(start) if node[0] in included]
+        found = edges.reach(nodes, lambda node, _: node[0] == root)
+        counted &= {name for name, _ in found}
+
+    def largest_first(names: Iterable[str]) -> tuple[Package, ...]:
+        chosen = [packages[name] for name in names]
+        return tuple(sorted(chosen, key=lambda p: (-p.size, p.name)))
+
     return Dependencies(
-        packages=tuple(sorted(packages.values(), key=lambda p: (-p.size, p.name))),
+        packages=largest_first(packages),
+        counted=largest_first(counted & packages.keys()),
         direct=tuple(
             sorted(direct, key=lambda d: (-d.freed, -d.total, d.package.name))
         ),
@@ -301,45 +334,69 @@ def _normalize(name: str) -> str:
 
 def _ask_pip(wheel: Path, extras: Sequence[str]) -> dict[str, Any]:
     """Return the report of what pip would install."""
-    if importlib.util.find_spec("pip") is not None:
-        command = [sys.executable, "-m", "pip"]
-    elif uv := shutil.which("uv"):
-        command = [uv, "tool", "run", "--python", sys.executable, "pip"]
-    else:
-        msg = "finding dependencies needs pip or uv, install one of them"
-        raise DependencyError(msg)
-
     name = wheel.name.split("-")[0]
     chosen = f"[{','.join(extras)}]" if extras else ""
     with tempfile.TemporaryDirectory(prefix="slimify-") as directory:
         report = Path(directory, "report.json")
-        result = subprocess.run(
-            [
-                *command,
-                "install",
-                "--dry-run",
-                "--ignore-installed",
-                # Building a package would run its code.
-                "--only-binary=:all:",
-                "--disable-pip-version-check",
-                "--quiet",
-                f"--report={report}",
-                f"{name}{chosen} @ {wheel.as_uri()}",
-            ],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            check=False,
+        output = _run_pip(
+            "install",
+            "--dry-run",
+            "--ignore-installed",
+            f"--report={report}",
+            f"{name}{chosen} @ {wheel.as_uri()}",
         )
-        output = result.stdout.decode(errors="replace").strip()
-        if result.returncode or not report.exists():
-            msg = f"pip can't find the dependencies:\n{output}"
-            raise DependencyError(msg)
         if missing := re.search(r"does not provide the extra '([^']*)'", output):
             msg = f"the wheel has no extra called {missing[1]!r}"
             raise DependencyError(msg)
         content: dict[str, Any] = json.loads(report.read_text(encoding="utf-8"))
     return content
+
+
+def download_wheel(requirement: str, directory: Path) -> Path:
+    """Download the wheel of a package, such as `rich` or `rich==15.0.0`.
+
+    It is the one that pip would install here. `directory` has to be empty.
+
+    Raises `DependencyError` if there is none.
+    """
+    if not re.fullmatch(r"\w[\w.-]*\s*([<>=!~]=?=?[\w.*+!<>=~, -]+)?", requirement):
+        msg = f"{requirement!r} is not the name of a package, use for example rich"
+        raise DependencyError(msg)
+    _run_pip("download", "--no-deps", f"--dest={directory}", requirement)
+    [wheel] = directory.glob("*.whl")
+    return wheel
+
+
+def _run_pip(command: str, *arguments: str) -> str:
+    """Run pip or raise an error, and return what it printed."""
+    if importlib.util.find_spec("pip") is not None:
+        pip = [sys.executable, "-m", "pip"]
+    elif uv := shutil.which("uv"):
+        pip = [uv, "tool", "run", "--python", sys.executable, "pip"]
+    else:
+        msg = "looking up packages needs pip or uv, install one of them"
+        raise DependencyError(msg)
+
+    result = subprocess.run(
+        [
+            *pip,
+            command,
+            # Building a package would run its code.
+            "--only-binary=:all:",
+            "--disable-pip-version-check",
+            "--quiet",
+            *arguments,
+        ],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        check=False,
+    )
+    output = result.stdout.decode(errors="replace").strip()
+    if result.returncode:
+        msg = f"pip can't find what is needed:\n{output}"
+        raise DependencyError(msg)
+    return output
 
 
 def _download_size(url: str) -> int:

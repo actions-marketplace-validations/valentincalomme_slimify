@@ -4,3 +4,6 @@ docstrings = ["sections", "private:all", "init-modules:all"]
 keep = ["greetings/tests/public/*"]
 remove = ["greetings/words.json"]
 max-size = "500kB"
+max-total-size = "5MB"
+include-dependencies = ["payments", "reports"]
+exclude-dependencies = ["tables"]

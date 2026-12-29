@@ -68,6 +68,12 @@ class Settings:
     """Patterns of extra files to remove."""
     max_size: int | None = None
     """The largest size that `slimify check` accepts, in bytes."""
+    max_total_size: int | None = None
+    """The same for the wheel and its dependencies together."""
+    include_dependencies: tuple[str, ...] = ()
+    """If given, only these count for the total, with everything that they need."""
+    exclude_dependencies: tuple[str, ...] = ()
+    """These don't count for the total, and neither does what only they need."""
 
     def __post_init__(self) -> None:
         """Refuse kinds that don't exist, since they would do nothing."""
@@ -109,7 +115,13 @@ KEYS = {
     "keep": "keep",
     "remove": "remove",
     "max-size": "max_size",
+    "max-total-size": "max_total_size",
+    "include-dependencies": "include_dependencies",
+    "exclude-dependencies": "exclude_dependencies",
 }
+SIZES = frozenset({"max-size", "max-total-size"})
+PATTERNS = frozenset({"keep", "remove"})
+NAMES = frozenset({"include-dependencies", "exclude-dependencies"})
 
 
 def load_settings(
@@ -187,23 +199,25 @@ def _read_config(path: Path) -> dict[str, object] | None:
 
 def _convert(key: str, value: object, origin: str) -> object:
     match key, value:
-        case "comments" | "docstrings", str():
+        case _, str() if key not in SIZES | PATTERNS:
             return _convert(key, _split(key, value), origin)
-        case "max-size", list():
+        case _, list() if key in SIZES:
             pass
         case _, list() if all(isinstance(v, str) for v in value):
-            if key in {"keep", "remove"}:
+            if key in PATTERNS:
                 return tuple(value)
             chosen = tuple(v for v in value if v != NONE)
+            if key in NAMES:
+                return chosen
             try:
                 Settings(**{KEYS[key]: chosen})  # type: ignore[arg-type]
             except SettingsError as error:
                 msg = f"{origin}: {error}"
                 raise SettingsError(msg) from error
             return chosen
-        case "max-size", int() if not isinstance(value, bool) and value >= 0:
+        case _, int() if key in SIZES and not isinstance(value, bool) and value >= 0:
             return value
-        case "max-size", str():
+        case _, str() if key in SIZES:
             try:
                 return parse_size(value)
             except ValueError as error:
@@ -211,14 +225,14 @@ def _convert(key: str, value: object, origin: str) -> object:
                 raise SettingsError(msg) from error
         case _:
             pass
-    wanted = "a size" if key == "max-size" else "a list of strings"
+    wanted = "a size" if key in SIZES else "a list of strings"
     msg = f"{origin}: expected {wanted}, not {value!r}"
     raise SettingsError(msg)
 
 
 def _split(key: str, text: str) -> str | list[str]:
     """Divide a list that is written on one line."""
-    if key == "max-size":
+    if key in SIZES:
         return text
     return [part.strip() for part in text.split(",") if part.strip()]
 
