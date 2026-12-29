@@ -3,35 +3,47 @@ on:
   push:
     branches:
       - main
-      - "releases/**"
+
+  # Allows publishing by hand, from the Actions tab
+  workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+  pages: write
+  id-token: write
+
+# Let a running deployment finish, and skip the ones in between
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  UV_VERSION: "0.14.0"
+  JUST_VERSION: "1.60.0"
+  # Fail when uv.lock doesn't match pyproject.toml, instead of updating it
+  UV_LOCKED: "1"
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Configure Git Credentials
-        run: |
-          git config user.name github-actions[bot]
-          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
-
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          python-version: "3.12"
+          persist-credentials: false
 
-      - run: echo "cache_id=$(date --utc '+%V')" >> $GITHUB_ENV
+      - name: Set up uv and just
+        run: pipx install "uv==$UV_VERSION" && pipx install "rust-just==$JUST_VERSION"
 
-      - uses: actions/cache@v4
+      - name: Build the documentation
+        run: just docs
+
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
-          key: mkdocs-material-${{ env.cache_id }}
-          path: .cache
-          restore-keys: |
-            mkdocs-material-
+          path: site
 
-      - run: pip install mkdocs-material==9.5.33
-
-      - run: mkdocs gh-deploy --force --strict
+      - name: Publish to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
