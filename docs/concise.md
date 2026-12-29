@@ -98,7 +98,7 @@ Shorter is not always better. Keep the longer version when it is easier to read,
 
 ## Find dead code
 
-Ruff looks at one file at a time. With the configuration above it finds unused imports (`F401`), unused variables (`F841`) and code that was commented out (`ERA001`). Two other tools find what Ruff misses: mypy finds code that can't run, and Vulture finds code that nobody uses.
+Ruff looks at one file at a time. With the configuration above it finds unused imports (`F401`), unused variables (`F841`) and code that was commented out (`ERA001`). Two other tools find what Ruff misses: mypy finds code that can't run, and Vulture finds private code that nobody uses.
 
 ### Code that can't run
 
@@ -116,23 +116,25 @@ This needs `warn_unreachable`, which is [not part of `--strict`](https://mypy.re
 
 Mypy trusts the hints. If people without a type checker call your function, they can still pass `None`, so decide whether the check protects them before you remove it. Mypy doesn't report branches for other versions of Python or other systems, nor lines that only raise an error.
 
-### Code that nobody uses
+### Private code that nobody uses
 
-Mypy doesn't report a function that is never called. [Vulture](https://github.com/jendrikseipp/vulture) compares all files. Take this module:
+A public function or method that your own code never calls is not necessarily dead. The people who use your library may call it, or override it if your library is a framework. A name that starts with an underscore is different: by convention, only your own code uses it. If your code doesn't, it can probably go.
+
+Mypy doesn't look for unused functions. [Vulture](https://github.com/jendrikseipp/vulture) does, and the `ignore_names` setting above limits it to private names. The pattern `[!_]*` matches every name that doesn't start with an underscore.
+
+Take this module:
 
 ```python
 --8<-- "tests/usage/concise/library.txt"
 ```
 
-Vulture reports four things:
+Vulture says nothing about `export_all`, which is public, and reports two private methods:
 
 ```console
 --8<-- "tests/usage/concise/vulture.console"
 ```
 
-It doesn't report `borrow`, because that name is in `__all__`.
-
-The percentage tells how sure Vulture is that the code is unused. At 60% it only knows that the name appears nowhere else, so check those yourself. Here `old_receipt` can go, but `on_startup` is called by a plugin system. List such names in a file:
+The 60% means that Vulture only knows that the name appears nowhere else, so check each one. Here `_old_label` can go, but `_as_text` is called through `getattr`. List such names in a file:
 
 ```python title="whitelist.py"
 --8<-- "tests/usage/concise/whitelist.txt"
@@ -146,10 +148,11 @@ Pass that file along, and the name is no longer reported:
 
 Some advice:
 
-- Check only the source, not the tests. Otherwise a function that only its own test uses looks alive.
-- Before you remove a public name, remember that other packages may use it. Deprecate it first.
+- Check only the source, not the tests. Otherwise a method that only its own test uses looks alive.
+- Some private methods are meant to be overridden, or are used by others anyway. Search for the name in the packages that build on yours, if you know them.
 - Run Vulture again after removing code, because that can leave more code unused.
-- Vulture's exit code is 3 when it finds something, so it can fail a build. Start with `--min-confidence 90` if the whole list is too much at once.
+- Vulture's exit code is 3 when it finds something, so it can fail a build.
+- In an application that nobody imports, public names can be dead too. Leave out `ignore_names` there.
 
 Whole files can be dead weight too. [`slimify inspect`](index.md#quick-start) lists the ones that a wheel can do without.
 

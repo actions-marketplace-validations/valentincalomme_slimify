@@ -110,7 +110,8 @@ def test_mypy(project: Path) -> None:
     shutil.copy(EXAMPLES / "loans.txt", project / "src" / "loans.py")
     command, _, output = read("mypy.console").partition("\n")
     assert run(command.removeprefix("$ "), project) == output
-    assert "unreachable" not in run("vulture", project)
+    (project / "pyproject.toml").unlink()
+    assert "unreachable" not in run("vulture src", project)
 
 
 @pytest.mark.parametrize("name", ["vulture", "whitelist"])
@@ -121,3 +122,12 @@ def test_vulture(name: str, project: Path) -> None:
     shutil.copy(EXAMPLES / "whitelist.txt", project / "whitelist.py")
     command, _, output = read(f"{name}.console").partition("\n")
     assert run(command.removeprefix("$ "), project) == output
+
+
+def test_vulture_without_the_setting(project: Path) -> None:
+    """The setting is what keeps public names out of the list."""
+    (project / "src").mkdir()
+    shutil.copy(EXAMPLES / "library.txt", project / "src" / "library.py")
+    assert "export_all" not in run("vulture", project)
+    (project / "pyproject.toml").unlink()
+    assert "unused method 'export_all'" in run("vulture src", project)

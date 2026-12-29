@@ -1,23 +1,15 @@
-import json
+class Exporter:
+    """Extend this class to do more with each book."""
 
-__all__ = ["borrow"]
+    def export(self, book, style):
+        render = getattr(self, f"_as_{style}")
+        return render(book)
 
+    def export_all(self, books, style):
+        return [self.export(book, style) for book in books]
 
-def borrow(title, member):
-    if title in member.books:
-        raise ValueError("already borrowed")
-        member.books.remove(title)
-    member.books.append(title)
-    return receipt(title)
+    def _as_text(self, book):
+        return f"{book.title} by {book.author}"
 
-
-def receipt(title):
-    return f"Enjoy {title}!"
-
-
-def old_receipt(title):
-    return "Enjoy " + title + "!"
-
-
-def on_startup():
-    print("Found by name, by a plugin system")
+    def _old_label(self, book):
+        return book.title + ", " + book.author
