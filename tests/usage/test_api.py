@@ -55,6 +55,22 @@ def test_verify() -> None:
     # --8<-- [end:verify]
 
 
+def test_diagnose() -> None:
+    """Find what the package needs."""
+    # --8<-- [start:diagnose]
+    from slimify.diagnosis import diagnose_wheel
+    from slimify.settings import Settings
+
+    settings = Settings(docstrings=("all",))
+    diagnosis = diagnose_wheel(
+        "shell/greetings-1.0-py3-none-any.whl", "slimmed", settings
+    )
+    for need in diagnosis.needs:
+        print(need.item.path, need.item.name, need.problem.message)
+    # --8<-- [end:diagnose]
+    assert [need.item.name for need in diagnosis.needs] == ["greet"]
+
+
 def test_load_settings() -> None:
     """Read the settings of the project."""
     # --8<-- [start:settings]

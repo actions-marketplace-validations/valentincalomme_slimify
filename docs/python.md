@@ -26,6 +26,16 @@ This runs the code of the package.
 --8<-- "tests/usage/test_api.py:verify"
 ```
 
+## Find what a package needs
+
+This runs the code of the package, many times.
+
+```python
+--8<-- "tests/usage/test_api.py:diagnose"
+```
+
+With `command="pytest"`, that has to succeed too.
+
 ## Use the settings of the project
 
 This reads the same files and environment variables as the command line.
@@ -36,4 +46,4 @@ This reads the same files and environment variables as the command line.
 
 ## Errors
 
-`InvalidWheelError` from `slimify.inspection` means that a file is not a wheel that slimify can read or rewrite. `SettingsError` from `slimify.settings` means that a setting is not understood.
+`InvalidWheelError` from `slimify.inspection` means that a file is not a wheel that slimify can read or rewrite. `SettingsError` from `slimify.settings` means that a setting is not understood. `DiagnosisError` from `slimify.diagnosis` means that the original wheel doesn't work here, so nothing can be compared with it.

@@ -13,6 +13,13 @@ from typing import TypeVar
 from slimify import __version__
 from slimify._build import BuildError, build_wheel
 from slimify.badge import badge_json, badge_markdown
+from slimify.diagnosis import (
+    Diagnosis,
+    DiagnosisError,
+    Need,
+    Problem,
+    diagnose_wheel,
+)
 from slimify.inspection import (
     Category,
     FlaggedFile,
@@ -29,13 +36,14 @@ from slimify.settings import (
     SettingsError,
     load_settings,
 )
-from slimify.slimming import SlimReport, slim_wheel
+from slimify.slimming import COMMENTS, Item, SlimReport, slim_wheel
 from slimify.verification import verify_wheel
 
 Result = TypeVar("Result")
 
 SHOWN_PER_CATEGORY = 10
 KILOBYTE = 1000
+MESSAGE_LENGTH = 200
 
 KIND_TITLES = {
     Kind.CODE: "Code",
@@ -67,7 +75,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         settings = load_settings(given, config=getattr(options, "config", None))
         return int(options.run(options, settings))
-    except (SettingsError, InvalidWheelError, BuildError) as error:
+    except (SettingsError, InvalidWheelError, BuildError, DiagnosisError) as error:
         return _fail(str(error))
     except OSError as error:
         name = f"{error.filename}: " if error.filename else ""
@@ -180,6 +188,32 @@ def build_parser() -> argparse.ArgumentParser:
     verify.set_defaults(run=_verify)
     verify.add_argument("before", metavar="BEFORE", help="the original wheel")
     verify.add_argument("after", metavar="AFTER", help="the slimmed wheel")
+
+    diagnose = commands.add_parser(
+        "diagnose",
+        parents=[code],
+        help="find the docstrings and files that a package breaks without, and why",
+        description="Remove what the settings ask for, and search for the docstrings "
+        "and files that the package breaks without. Show what needs them, and how "
+        "that could change. This runs the code of the package, so its dependencies "
+        "have to be installed next to slimify.",
+    )
+    diagnose.set_defaults(run=_diagnose)
+    diagnose.add_argument("wheel", metavar="WHEEL", help="a .whl file")
+    diagnose.add_argument(
+        "--command",
+        metavar="COMMAND",
+        dest="test_command",
+        help="a command that has to succeed too, such as 'pytest -x'; "
+        "it imports the package from the wheel",
+    )
+    diagnose.add_argument(
+        "-o",
+        "--output",
+        metavar="DIRECTORY",
+        help="write the wheel without everything that it doesn't need",
+    )
+    _add_output_options(diagnose)
 
     badge = commands.add_parser(
         "badge",
@@ -326,6 +360,164 @@ def _verify(options: argparse.Namespace, _: Settings) -> int:
     if not compared:
         return _fail("nothing could be compared, are the dependencies installed?")
     return 1 if different else 0
+
+
+def _diagnose(options: argparse.Namespace, settings: Settings) -> int:
+    wheel, *others = glob.glob(options.wheel) or [options.wheel]
+    if others:
+        msg = f"{options.wheel} matches {len(others) + 1} files, choose one wheel"
+        raise SettingsError(msg)
+    if options.output is not None:
+        directory = Path(wheel).parent
+        if Path(options.output).resolve() == directory.resolve():
+            msg = "the output would replace the wheel, choose another directory"
+            raise SettingsError(msg)
+
+    def show(need: Need) -> None:
+        print(f"Needed: {_printable(_describe(need.item))}", file=sys.stderr)
+
+    diagnosis = diagnose_wheel(
+        wheel,
+        options.output,
+        settings,
+        options.test_command,
+        # A search can take minutes, so show that something happens.
+        on_need=show if sys.stderr.isatty() else None,
+    )
+    if options.json:
+        print(json.dumps(_diagnosis_as_dict(diagnosis), indent=2))
+    else:
+        print(_diagnosis_as_text(diagnosis, show_all=options.all))
+    return 0
+
+
+def _describe(item: Item) -> str:
+    if item.line is None:
+        return item.path
+    if item.line == COMMENTS:
+        return f"{item.path} (comments)"
+    return f"{item.path}:{item.line} {item.name}"
+
+
+def _diagnosis_as_text(diagnosis: Diagnosis, *, show_all: bool) -> str:
+    report = diagnosis.report
+    lines = [
+        f"{_printable(report.wheel.name)} ({_format_size(report.size)})",
+        "",
+        f"Tried to remove {_count_items(diagnosis.tried)}.",
+    ]
+    # Everything that breaks at the same place can be solved there at once.
+    groups: dict[object, list[Need]] = {}
+    for need in diagnosis.needs:
+        problem, item = need.problem, need.item
+        kind = (item.line is None, item.line == COMMENTS)
+        place = (problem.path, problem.line) if problem.path else problem.message
+        groups.setdefault((kind, place), []).append(need)
+    for needs in groups.values():
+        lines += ["", *_need_section(needs, show_all=show_all)]
+
+    lines.append("")
+    if diagnosis.not_importable:
+        lines += ["Not checked, because the original can't be imported here:"]
+        lines += [*_shortened(diagnosis.not_importable, show_all=show_all), ""]
+    if not diagnosis.needs:
+        lines.append("Nothing breaks.")
+    size = _format_size(report.new_size)
+    rest = " without the rest" if diagnosis.needs else ""
+    verb = "Would be" if report.output is None else "Now"
+    lines.append(f"{verb} {size}{rest}, {report.savings_percent:.1f}% smaller.")
+    if extra := report.new_size - diagnosis.size_without_needs:
+        lines.append(f"What is needed takes {_format_size(extra)}.")
+    if report.output is not None:
+        lines.append(f"Written to {_printable(str(report.output))}")
+    return "\n".join(lines)
+
+
+def _need_section(needs: Sequence[Need], *, show_all: bool) -> list[str]:
+    problem = needs[0].problem
+    where = "The command"
+    if problem.path is not None:
+        where = f"{problem.path}:{problem.line}"
+    elif problem.module is not None:
+        where = f"import {problem.module}"
+    lines = [f"{_printable(where)} needs {_count_items([n.item for n in needs])}:"]
+    lines += _shortened([_describe(n.item) for n in needs], show_all=show_all)
+    if problem.code:
+        lines.append(f"Code: {_printable(problem.code)}")
+    message = _printable(problem.message)
+    if len(message) > MESSAGE_LENGTH and not show_all:
+        message = f"{message[:MESSAGE_LENGTH]}..."
+    return [*lines, f"Problem: {message}", f"Tip: {_tip(needs[0].item, problem)}"]
+
+
+def _tip(item: Item, problem: Problem) -> str:
+    if item.line is None:
+        return "leave these files in with the keep setting, or stop using them."
+    if item.line == COMMENTS:
+        return "it reads its own source, so put '# slimify: skip-file' in these files."
+    if "NoneType" in problem.message:
+        return (
+            "allow for a missing docstring there, for example with "
+            '`x.__doc__ or ""`. Python has none with the option -OO either.'
+        )
+    if problem.path is None and problem.module is None:
+        return (
+            "if only a test needs these docstrings, change the test. Otherwise move "
+            "the text that is used to a constant."
+        )
+    return (
+        "the text of these docstrings is used as data. Move that text to a constant "
+        "or an argument, or skip this step when it is missing."
+    )
+
+
+def _count_items(items: Sequence[Item]) -> str:
+    counts = [
+        (sum(i.line is None for i in items), "file"),
+        (sum(bool(i.line) for i in items), "docstring"),
+    ]
+    parts = [f"{n:,} {name}{'' if n == 1 else 's'}" for n, name in counts if n]
+    if comments := sum(i.line == COMMENTS for i in items):
+        parts.append(f"the comments of {_count(range(comments))}")
+    *most, last = parts or ["nothing"]
+    return f"{', '.join(most)} and {last}" if most else last
+
+
+def _diagnosis_as_dict(diagnosis: Diagnosis) -> dict[str, object]:
+    report = diagnosis.report
+    return {
+        "wheel": str(report.wheel),
+        "output": None if report.output is None else str(report.output),
+        "size": report.size,
+        "new_size": report.new_size,
+        "savings_percent": round(report.savings_percent, 2),
+        "size_without_needs": diagnosis.size_without_needs,
+        "tried": len(diagnosis.tried),
+        "not_importable": list(diagnosis.not_importable),
+        "needs": [
+            {
+                "path": need.item.path,
+                "kind": _item_kind(need.item),
+                "line": need.item.line or None,
+                "name": need.item.name or None,
+                "problem": {
+                    "message": need.problem.message,
+                    "module": need.problem.module,
+                    "path": need.problem.path,
+                    "line": need.problem.line,
+                    "code": need.problem.code or None,
+                },
+                "tip": _tip(need.item, need.problem),
+            }
+            for need in diagnosis.needs
+        ],
+    }
+
+
+def _item_kind(item: Item) -> str:
+    if item.line is None:
+        return "file"
+    return "comments" if item.line == COMMENTS else "docstring"
 
 
 def _badge(options: argparse.Namespace, settings: Settings) -> int:

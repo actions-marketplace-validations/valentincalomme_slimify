@@ -220,3 +220,52 @@ def test_markdown_is_safe(capsys: pytest.CaptureFixture[str]) -> None:
         wheel = str(build_wheel(Path(directory), extra))
         assert main(["inspect", wheel, "--markdown"]) == 0
     assert r"| `greetings/a\|b'[x](y).bin` |" in capsys.readouterr().out
+
+
+NEEDS_ONE = {
+    "greetings/reader.py": "from greetings.core import greet as g\ng.__doc__[0]"
+}
+
+
+def test_diagnose(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """What is needed is grouped by what needs it, with a tip."""
+    many = "\n".join(f'def f{n}():\n    """Text {n}."""' for n in range(12))
+    reader = "from greetings import many\n[f(many) for f in [lambda m: 0]]\n"
+    reader += "for n in range(12): getattr(many, f'f{n}').__doc__[0]"
+    files = {"greetings/many.py": many, "greetings/reader.py": reader}
+    wheel = build_wheel(tmp_path, files)
+    assert main(["diagnose", str(wheel), "--docstrings", "all"]) == 0
+    output = capsys.readouterr().out
+    assert output.count("needs 12 docstrings:") == 1
+    assert "and 2 more (use --all to list them)" in output
+    assert "Tip: allow for a missing docstring" in output
+
+    arguments = ["diagnose", str(wheel), "--docstrings", "all", "--json"]
+    assert main(arguments) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert len(report["needs"]) == 12
+    assert report["needs"][0]["kind"] == "docstring"
+    assert report["needs"][0]["problem"]["path"] == "greetings/reader.py"
+
+
+def test_diagnose_errors(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """The original is never replaced, and one wheel is looked at."""
+    wheel = build_wheel(tmp_path, NEEDS_ONE)
+    before = wheel.read_bytes()
+    assert main(["diagnose", str(wheel), "-o", str(tmp_path)]) == 2
+    assert "would replace" in capsys.readouterr().err
+    assert wheel.read_bytes() == before
+    (tmp_path / "other.whl").write_bytes(before)
+    assert main(["diagnose", str(tmp_path / "*.whl")]) == 2
+    assert "matches 2 files" in capsys.readouterr().err
+    assert main(["diagnose", str(wheel), "--command", "exit 3"]) == 2
+    assert "with the original wheel too" in capsys.readouterr().err
+
+
+def test_diagnose_nothing(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """Nothing is needed, so everything can go."""
+    wheel = build_wheel(tmp_path, {"greetings/broken.py": "import not_installed"})
+    assert main(["diagnose", str(wheel), "--comments", "all"]) == 0
+    output = capsys.readouterr().out
+    assert "Nothing breaks." in output
+    assert "can't be imported here:\n  greetings.broken" in output

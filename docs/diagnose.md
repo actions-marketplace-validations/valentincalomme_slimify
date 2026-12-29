@@ -1,0 +1,44 @@
+# Find what a package needs
+
+Most packages work without their docstrings, but often a few of them are used while the code runs. `slimify diagnose` finds exactly those, and shows which line needs them. You can then remove all the others, or change that line so that these can go too.
+
+```console
+--8<-- "tests/usage/diagnose.console"
+```
+
+It takes the same settings as [`slimify slim`](slimming.md), and tries everything that those would remove: unnecessary files, comments and docstrings. The original wheel is not changed.
+
+For example, NumPy 2.6.0 can't be imported without docstrings. Diagnosing it takes about a minute, and shows that only 3 of 1,634 docstrings are needed, all by one `assert` in `numpy/ma/core.py`.
+
+## Run your tests too
+
+By itself, `diagnose` only imports every module. Give it your tests to find what breaks in use:
+
+```console
+$ slimify diagnose dist/*.whl --docstrings all --command "pytest -x"
+```
+
+The command finds the wheel through `PYTHONPATH`. It has to use the wheel and not your source directory, and slimify checks that it does. If your package is at the top of the repository instead of in `src`, set `--import-mode=importlib` for pytest and run it from another directory.
+
+The command runs many times: about 10 to 15 times for each docstring that is needed. So pick the tests that matter, and leave out tests that sometimes fail for no reason.
+
+## What to do with the result
+
+**Change the code**, if one line needs many docstrings. The most common cases:
+
+| The code | A way to do without |
+| --- | --- |
+| Expects that there is a docstring, as in `f.__doc__.split()` | Use `(f.__doc__ or "").split()`. This also helps with `python -OO`, which drops all docstrings. |
+| Builds one docstring from another | Skip that when the other one is missing |
+| Uses the text, for example as help for a command | Give the text as an argument or a constant, and leave the docstring for developers |
+| Is a test that compares docstrings | Change the test, or accept that it fails |
+
+**Keep them**, by putting `# slimify: keep` behind the docstrings that are listed. From then on `slimify slim` leaves them alone too. For files, use the [`keep` setting](configuration.md).
+
+**Use the wheel** that `-o` writes. It has everything that is needed, and works without changes to the code.
+
+## What it can't find
+
+It only finds what an import or your command runs into. A docstring that is shown to people, such as help in an editor, is not needed by the code, and you have to decide on that yourself.
+
+If one of two docstrings is enough, only one of them is reported.

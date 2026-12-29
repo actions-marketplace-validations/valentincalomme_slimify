@@ -10,9 +10,9 @@ import re
 import shutil
 import tempfile
 import zipfile
-from collections.abc import Mapping
-from dataclasses import dataclass
-from pathlib import Path
+from collections.abc import Collection, Mapping
+from dataclasses import dataclass, replace
+from pathlib import Path, PurePosixPath
 
 from slimify._references import parse
 from slimify._source import CannotSlimError, slim_source
@@ -24,7 +24,21 @@ from slimify.inspection import (
 )
 from slimify.settings import Settings
 
-__all__ = ["ChangedFile", "SkippedFile", "SlimReport", "slim_wheel"]
+__all__ = ["ChangedFile", "Item", "SkippedFile", "SlimReport", "slim_wheel"]
+
+
+@dataclass(frozen=True)
+class Item:
+    """One thing to remove: a file, or a docstring or the comments of a module."""
+
+    path: str
+    line: int | None = None
+    """Where a docstring starts, or `COMMENTS`. None is the whole file."""
+    name: str = ""
+    """What a docstring belongs to, such as `Greeter.greet`."""
+
+
+COMMENTS = 0
 
 
 @dataclass(frozen=True)
@@ -77,11 +91,14 @@ def slim_wheel(
     wheel: str | os.PathLike[str],
     output_directory: str | os.PathLike[str] | None = None,
     settings: Settings | None = None,
+    needed: Collection[Item] = (),
 ) -> SlimReport:
     """Write a smaller copy of a wheel, under the same name, to a directory.
 
     Without `output_directory` nothing is kept, but the report is the same. To
     replace a wheel, pass the directory that it is in.
+
+    What is in `needed` stays, see `diagnose_wheel`.
 
     A wheel that can't be made smaller is copied as it is.
 
@@ -100,8 +117,10 @@ def slim_wheel(
         with open_wheel(wheel, settings) as contents:
             size = wheel.stat().st_size
             record = _find_record(contents)
-            removed = contents.report().flagged
-            edits = _edit_modules(contents, {file.path for file in removed}, settings)
+            files = {item.path for item in needed if item.line is None}
+            flagged = contents.report().flagged
+            removed = tuple(file for file in flagged if file.path not in files)
+            edits = _edit_modules(contents, {f.path for f in flagged}, settings, needed)
             if removed or edits.contents:
                 _write(new, contents, record, {f.path for f in removed}, edits.contents)
 
@@ -137,9 +156,16 @@ class _Edits:
 
 
 def _edit_modules(
-    contents: WheelContents, removed: set[str], settings: Settings
+    contents: WheelContents,
+    removed: set[str],
+    settings: Settings,
+    needed: Collection[Item],
 ) -> _Edits:
     edits = _Edits()
+    needed_lines: dict[str, set[int]] = {}
+    for item in needed:
+        if item.line is not None:
+            needed_lines.setdefault(item.path, set()).add(item.line)
     if not settings.changes_code:
         return edits
     for name in contents.modules.values():
@@ -149,7 +175,8 @@ def _edit_modules(
         if settings.docstrings and _reads_docstrings(source):
             edits.reads_docstrings.append(name)
         try:
-            new = slim_source(source, settings, contents.installed[name])
+            path, lines = contents.installed[name], needed_lines.get(name, set())
+            new = slim_module(source, settings, path, lines)
         except CannotSlimError as error:
             edits.skipped.append(SkippedFile(name, str(error)))
             continue
@@ -157,6 +184,15 @@ def _edit_modules(
             edits.contents[name] = new
             edits.changed.append(ChangedFile(name, len(source), len(new)))
     return edits
+
+
+def slim_module(
+    source: bytes, settings: Settings, path: PurePosixPath, needed: Collection[int]
+) -> bytes:
+    """Do the same as `slim_source`, where `needed` can hold `COMMENTS` too."""
+    if COMMENTS in needed:
+        settings = replace(settings, comments=())
+    return slim_source(source, settings, path, needed)
 
 
 def _reads_docstrings(source: bytes) -> bool:

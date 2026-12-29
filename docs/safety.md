@@ -27,5 +27,5 @@ A smaller wheel is only worth it if it does the same. This is what slimify does 
 
 - Whether other packages use your tests. Use `--keep` if they do.
 - Which modules compiled code imports, and names that are put together while running.
-- Which code reads docstrings. NumPy changes its own docstrings when it is imported, so `import numpy.ma` stops working without them. Compare wheels with [`slimify verify`](verify.md) after changing docstrings.
+- Which code reads docstrings. NumPy changes its own docstrings when it is imported, so `import numpy.ma` stops working without them. Compare wheels with [`slimify verify`](verify.md) after changing docstrings, or let [`slimify diagnose`](diagnose.md) find the ones that are needed.
 - Whether a module is valid for another Python version than the one that slimify runs on. Newer syntax can't be parsed by an older Python, so such modules are left alone. Use the newest Python that you support.

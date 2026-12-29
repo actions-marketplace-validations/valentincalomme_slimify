@@ -35,6 +35,7 @@ The new wheel installs like the old one.
 - [Configuration](configuration.md) shows how to keep settings in your project.
 - [Limit the size](limits.md) stops wheels that are too large, with a GitHub Action or a hook.
 - [Compare two wheels](verify.md) finds out whether the smaller one still works.
+- [Find what a package needs](diagnose.md) shows which docstrings it breaks without, and what to change.
 - [Make a badge](badge.md) shows the world how much you saved.
 - [Use it from Python](python.md) is for your own build scripts.
 - [How it stays safe](safety.md) describes the checks, and what slimify can't know.
