@@ -5,12 +5,15 @@ import os
 import re
 import zipfile
 import zlib
-from collections.abc import Iterable, Iterator
+from collections.abc import Generator, Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
+from fnmatch import fnmatchcase
 from pathlib import Path, PurePosixPath
 
 from slimify._references import References, defines_tests, find_references, parse
 from slimify._rules import Category, categorize, is_test_filename
+from slimify.settings import Settings
 
 __all__ = ["Category", "FlaggedFile", "InvalidWheelError", "Report", "inspect_wheel"]
 
@@ -57,44 +60,36 @@ class Report:
         return 100 * self.savings / self.size
 
 
-def inspect_wheel(wheel: str | os.PathLike[str]) -> Report:
+def inspect_wheel(
+    wheel: str | os.PathLike[str], settings: Settings | None = None
+) -> Report:
     """Find the files in a wheel that look unnecessary. The wheel is not changed.
+
+    Only `keep` and `remove` from the settings are used.
 
     Raises `InvalidWheelError` if the file is not a wheel, and `OSError` if it
     can't be opened.
     """
-    wheel = Path(wheel)
+    with open_wheel(wheel, settings or Settings()) as contents:
+        return contents.report()
+
+
+@contextmanager
+def open_wheel(
+    wheel: str | os.PathLike[str], settings: Settings
+) -> Generator["WheelContents"]:
+    """Open a wheel, and turn every way in which it can be broken into one error."""
+    path = Path(wheel)
     try:
-        with zipfile.ZipFile(wheel) as archive:
-            return _inspect(wheel, archive)
+        with zipfile.ZipFile(path) as archive:
+            yield WheelContents(path, archive, settings)
     except (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError) as error:
         # RuntimeError covers encrypted files and unknown compression methods.
         msg = f"not a readable wheel: {error}"
         raise InvalidWheelError(msg) from error
 
 
-def _inspect(wheel: Path, archive: zipfile.ZipFile) -> Report:
-    contents = _Contents(archive)
-    in_use = contents.find_in_use()
-    flagged = [
-        FlaggedFile(
-            path=info.filename,
-            category=contents.candidates[info.filename],
-            size=info.file_size,
-            savings=_entry_size(info),
-        )
-        for info in contents.files.values()
-        if info.filename in contents.candidates and info.filename not in in_use
-    ]
-    return Report(
-        wheel=wheel,
-        size=wheel.stat().st_size,
-        flagged=tuple(sorted(flagged, key=lambda file: (-file.savings, file.path))),
-        in_use=tuple(sorted(in_use)),
-    )
-
-
-def _entry_size(info: zipfile.ZipInfo) -> int:
+def entry_size(info: zipfile.ZipInfo) -> int:
     """Return the bytes that a file takes in the archive, including its two headers.
 
     Files in a zip are compressed one by one, so removing one saves exactly this.
@@ -110,10 +105,13 @@ def _entry_size(info: zipfile.ZipInfo) -> int:
     )
 
 
-class _Contents:
+class WheelContents:
     """The files of a wheel, and which of them are candidates for removal."""
 
-    def __init__(self, archive: zipfile.ZipFile) -> None:
+    def __init__(
+        self, wheel: Path, archive: zipfile.ZipFile, settings: Settings
+    ) -> None:
+        self.wheel = wheel
         self.archive = archive
         self.files = {i.filename: i for i in archive.infolist() if not i.is_dir()}
         if not any(re.match(r"[^/]+\.dist-info/", name) for name in self.files):
@@ -127,11 +125,47 @@ class _Contents:
             for name, path in self.installed.items()
             if path.suffix == ".py"
         }
+        # What the user asks for wins over the rules, and keep wins over remove.
+        self.kept = {
+            name
+            for name, path in self.installed.items()
+            if _matches(path, settings.keep)
+        }
+        self.chosen = {
+            name
+            for name, path in self.installed.items()
+            if name not in self.kept and _matches(path, settings.remove)
+        }
         self.candidates = dict(self._find_candidates())
+
+    def report(self) -> Report:
+        """List the files that look unnecessary."""
+        in_use = self.find_in_use()
+        flagged = [
+            FlaggedFile(
+                path=info.filename,
+                category=self.candidates[info.filename],
+                size=info.file_size,
+                savings=entry_size(info),
+            )
+            for info in self.files.values()
+            if info.filename in self.candidates and info.filename not in in_use
+        ]
+        return Report(
+            wheel=self.wheel,
+            size=self.wheel.stat().st_size,
+            flagged=tuple(sorted(flagged, key=lambda file: (-file.savings, file.path))),
+            in_use=tuple(sorted(in_use)),
+        )
 
     def _find_candidates(self) -> Iterator[tuple[str, Category]]:
         siblings = frozenset(str(path) for path in self.installed.values())
         for name, path in self.installed.items():
+            if name in self.kept:
+                continue
+            if name in self.chosen:
+                yield name, Category.CHOSEN
+                continue
             category = categorize(path, siblings)
             if category is None and is_test_filename(path):
                 tree = parse(self.archive.read(name))
@@ -151,12 +185,16 @@ class _Contents:
 
         reached: set[str] = set()
         path_parts: set[str] = set()
-        queue = [name for name in self.modules.values() if name not in self.candidates]
+        queue = self._resolve(
+            module
+            for module, name in self.modules.items()
+            if name not in self.candidates
+        )
         queue += self._resolve(self._entry_points())
         while queue:
             while queue:
                 name = queue.pop()
-                if name in reached:
+                if name in reached or name in self.chosen:
                     continue
                 reached.add(name)
                 if name.endswith(".py"):
@@ -186,7 +224,7 @@ class _Contents:
                     )
                 )
             ]
-        return reached & self.candidates.keys()
+        return (reached & self.candidates.keys()) - self.chosen
 
     def _references(self, name: str) -> References:
         tree = parse(self.archive.read(name))
@@ -214,7 +252,7 @@ class _Contents:
         """
         category = self.candidates[name]
         path = self.installed[name]
-        if category is Category.BYTECODE:
+        if category in {Category.BYTECODE, Category.CHOSEN}:
             return False
         if category in {Category.TESTS, Category.DOCS} and not packages.isdisjoint(
             path.parents
@@ -245,6 +283,14 @@ class _Contents:
                     for value in parser[section].values()
                 ]
         return found
+
+
+def _matches(path: PurePosixPath, patterns: Iterable[str]) -> bool:
+    """Tell whether a pattern matches a file, or a directory that it is in."""
+    names = [str(part) for part in (path, *path.parents[:-1])]
+    return any(
+        fnmatchcase(name, pattern.rstrip("/")) for pattern in patterns for name in names
+    )
 
 
 def _telling_parts(path: PurePosixPath, category: Category) -> set[str]:

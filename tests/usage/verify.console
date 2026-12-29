@@ -1,0 +1,15 @@
+$ slimify slim dist/*.whl -o slimmed --comments all --docstrings all
+greetings-1.0-py3-none-any.whl (4.9 kB)
+
+Removed 3 files:
+  greetings/tests/names.csv
+  greetings/tests/test_core.py
+  greetings/tests/__init__.py
+
+Shortened 3 files by 615 B before compression.
+
+Now 2.3 kB, 52.4% smaller.
+Written to slimmed/greetings-1.0-py3-none-any.whl
+
+$ slimify verify dist/greetings-1.0-py3-none-any.whl slimmed/greetings-1.0-py3-none-any.whl
+Compared 3 modules: no differences.

@@ -12,10 +12,14 @@
 !**/.gitignore
 
 # Root folder files
+!/.gitattributes
 !/.pre-commit-config.yaml
+!/.pre-commit-hooks.yaml
+!/action.yml
 !/CHANGELOG.md
+!/CONTRIBUTING.md
 !/LICENSE
-!/Makefile
+!/justfile
 !/mkdocs.yml
 !/pyproject.toml
 !/README.md
@@ -26,6 +30,9 @@
 !/**/src/**/*.py
 !/**/src/**/py.typed
 !/tests/**/*.py
+!/tests/usage/*.console
+!/tests/usage/*.toml
+!/tests/usage/code/*.txt
 
 # Documentation
 !/docs/**/*.md

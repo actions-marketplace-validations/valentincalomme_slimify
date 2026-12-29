@@ -1,11 +1,32 @@
 """The command line interface."""
 
 import argparse
+import glob
 import json
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Generator, Iterable, Sequence
+from contextlib import contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import TypeVar
 
 from slimify import __version__
+from slimify._build import BuildError, build_wheel
+from slimify.badge import badge_json, badge_markdown
+from slimify.dependencies import (
+    Dependencies,
+    DependencyError,
+    Package,
+    download_wheel,
+    measure_dependencies,
+)
+from slimify.diagnosis import (
+    Diagnosis,
+    DiagnosisError,
+    Need,
+    Problem,
+    diagnose_wheel,
+)
 from slimify.inspection import (
     Category,
     FlaggedFile,
@@ -13,36 +34,278 @@ from slimify.inspection import (
     Report,
     inspect_wheel,
 )
+from slimify.makeup import Kind, Makeup, measure_wheel
+from slimify.settings import (
+    KEYS,
+    Comments,
+    Docstrings,
+    Settings,
+    SettingsError,
+    load_settings,
+)
+from slimify.slimming import COMMENTS, Item, SlimReport, slim_wheel
+from slimify.verification import verify_wheel
+
+Result = TypeVar("Result")
 
 SHOWN_PER_CATEGORY = 10
 KILOBYTE = 1000
+MESSAGE_LENGTH = 200
 
+KIND_TITLES = {
+    Kind.CODE: "Code",
+    Kind.COMMENTS: "Comments",
+    Kind.DOCSTRINGS: "Docstrings",
+    Kind.STUBS: "Type stubs",
+    Kind.COMPILED: "Compiled code",
+    Kind.DATA: "Other files",
+    Kind.METADATA: "Metadata",
+}
 TITLES = {
     Category.TESTS: "Tests",
     Category.DOCS: "Documentation, examples and benchmarks",
     Category.SOURCES: "Sources of compiled code",
     Category.BYTECODE: "Bytecode",
     Category.LEFTOVERS: "Development leftovers",
+    Category.CHOSEN: "Files you chose to remove",
 }
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the command line interface and return the exit code."""
+    options = build_parser().parse_args(argv)
+    given = {
+        key: getattr(options, name, None)
+        for key, name in KEYS.items()
+        if getattr(options, name, None) is not None
+    }
+    try:
+        settings = load_settings(given, config=getattr(options, "config", None))
+        return int(options.run(options, settings))
+    except (
+        SettingsError,
+        InvalidWheelError,
+        BuildError,
+        DiagnosisError,
+        DependencyError,
+    ) as error:
+        return _fail(str(error))
+    except OSError as error:
+        name = f"{error.filename}: " if error.filename else ""
+        return _fail(f"{name}{error.strerror or error}")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Describe the commands and their options."""
     parser = argparse.ArgumentParser(
         prog="slimify", description="Keep Python wheels tidy and small."
     )
     parser.add_argument("--version", action="version", version=__version__)
     commands = parser.add_subparsers(dest="command", required=True)
 
+    files = argparse.ArgumentParser(add_help=False)
+    group = files.add_argument_group("settings")
+    group.add_argument(
+        "--config",
+        metavar="FILE",
+        help="read settings from this file, instead of slimify.toml, .slimify.toml "
+        "or pyproject.toml in the current directory",
+    )
+    group.add_argument(
+        "--keep",
+        action="append",
+        metavar="PATTERN",
+        help="leave these files alone, for example 'demo/tests/public/*'; "
+        "can be repeated",
+    )
+    group.add_argument(
+        "--remove",
+        action="append",
+        metavar="PATTERN",
+        help="remove these files too; can be repeated",
+    )
+    code = argparse.ArgumentParser(add_help=False, parents=[files])
+    group = code.add_argument_group("settings for code")
+    group.add_argument(
+        "--comments",
+        metavar="KINDS",
+        help=f"comments to remove, separated by commas: {', '.join(Comments)}, or "
+        "patterns such as '# region*'; licence notices always stay",
+    )
+    group.add_argument(
+        "--docstrings",
+        metavar="PARTS",
+        help="parts of docstrings to remove, separated by commas: "
+        f"{', '.join(Docstrings)}; put a scope in front to remove them from some "
+        "docstrings only, as in 'sections,private:all'",
+    )
+
     inspect = commands.add_parser(
         "inspect",
-        help="list unnecessary files in built wheels and estimate the savings",
-        description="List the files in built wheels that look unnecessary, and "
-        "estimate how much smaller each wheel would be without them. "
+        parents=[files],
+        help="show what wheels are made of, and which files are unnecessary",
+        description="Show what takes the space in wheels, list the files that look "
+        "unnecessary, and estimate how much smaller each wheel would be without them. "
         "The wheels are not changed.",
     )
-    inspect.add_argument("wheels", nargs="+", metavar="WHEEL", help="a .whl file")
-    output = inspect.add_mutually_exclusive_group()
+    inspect.set_defaults(run=_inspect)
+    _add_wheels(inspect)
+    _add_output_options(inspect).add_argument(
+        "--markdown",
+        action="store_true",
+        help="print what the wheels are made of as Markdown tables",
+    )
+
+    inspect.add_argument(
+        "--package",
+        metavar="NAME",
+        help="download the wheel of a package and use that, for example rich or "
+        "'rich==15.0.0'",
+    )
+    inspect.add_argument(
+        "--dependencies",
+        action="store_true",
+        help="show how much is downloaded along with each wheel, and because of which "
+        "dependency; asks pip what it would install here",
+    )
+    _add_extras(inspect)
+
+    slim = commands.add_parser(
+        "slim",
+        parents=[code],
+        help="write smaller wheels",
+        description="Write smaller copies of wheels, under the same names.",
+    )
+    slim.set_defaults(run=_slim)
+    slim.add_argument("wheels", nargs="+", metavar="WHEEL", help="a .whl file")
+    destination = slim.add_mutually_exclusive_group(required=True)
+    destination.add_argument(
+        "-o", "--output", metavar="DIRECTORY", help="where to write the new wheels"
+    )
+    destination.add_argument(
+        "--in-place", action="store_true", help="replace the wheels"
+    )
+    destination.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="show what would change, without writing anything",
+    )
+    _add_output_options(slim)
+
+    check = commands.add_parser(
+        "check",
+        parents=[files],
+        help="fail if wheels hold unnecessary files or are too large",
+        description="Exit with 1 if a wheel holds unnecessary files, or is larger "
+        "than the maximum size.",
+    )
+    check.set_defaults(run=_check)
+    _add_wheels(check)
+    check.add_argument(
+        "--max-size", metavar="SIZE", help="the largest size allowed, such as 500kB"
+    )
+    check.add_argument(
+        "--max-total-size",
+        metavar="SIZE",
+        help="the largest size allowed for the wheel and its dependencies together; "
+        "asks pip what it would install here",
+    )
+    check.add_argument(
+        "--include-dependencies",
+        metavar="NAMES",
+        help="count only these for the total, with everything that they need",
+    )
+    check.add_argument(
+        "--exclude-dependencies",
+        metavar="NAMES",
+        help="don't count these for the total, nor what only they need",
+    )
+    _add_extras(check)
+
+    verify = commands.add_parser(
+        "verify",
+        help="import every module of two wheels and compare the results",
+        description="Import every module that both wheels have, and exit with 1 if "
+        "one stops working or loses a name. This runs the code of the package, so its "
+        "dependencies have to be installed next to slimify.",
+    )
+    verify.set_defaults(run=_verify)
+    verify.add_argument("before", metavar="BEFORE", help="the original wheel")
+    verify.add_argument("after", metavar="AFTER", help="the slimmed wheel")
+
+    diagnose = commands.add_parser(
+        "diagnose",
+        parents=[code],
+        help="find the docstrings and files that a package breaks without, and why",
+        description="Remove what the settings ask for, and search for the docstrings "
+        "and files that the package breaks without. Show what needs them, and how "
+        "that could change. This runs the code of the package, so its dependencies "
+        "have to be installed next to slimify.",
+    )
+    diagnose.set_defaults(run=_diagnose)
+    diagnose.add_argument("wheel", metavar="WHEEL", help="a .whl file")
+    diagnose.add_argument(
+        "--command",
+        metavar="COMMAND",
+        dest="test_command",
+        help="a command that has to succeed too, such as 'pytest -x'; "
+        "it imports the package from the wheel",
+    )
+    diagnose.add_argument(
+        "-o",
+        "--output",
+        metavar="DIRECTORY",
+        help="write the wheel without everything that it doesn't need",
+    )
+    _add_output_options(diagnose)
+
+    badge = commands.add_parser(
+        "badge",
+        parents=[code],
+        help="make a badge that shows how much smaller a wheel is",
+        description="Print a badge that shows how much smaller a wheel is.",
+    )
+    badge.set_defaults(run=_badge)
+    badge.add_argument("before", metavar="WHEEL", help="the original wheel")
+    badge.add_argument(
+        "after",
+        nargs="?",
+        metavar="SLIMMED",
+        help="the slimmed wheel; without it, slimify works out the size itself",
+    )
+    badge.add_argument(
+        "--format",
+        choices=["markdown", "json"],
+        default="markdown",
+        help="Markdown for a README (the default), or JSON for a shields.io endpoint",
+    )
+    badge.add_argument(
+        "-o", "--output", metavar="FILE", help="write the badge to a file"
+    )
+    return parser
+
+
+def _add_wheels(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("wheels", nargs="*", metavar="WHEEL", help="a .whl file")
+    parser.add_argument(
+        "--build",
+        action="store_true",
+        help="build the wheel of the project in the current directory, and use that",
+    )
+
+
+def _add_extras(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--extras",
+        metavar="NAMES",
+        help="count the dependencies of these extras too, separated by commas",
+    )
+
+
+def _add_output_options(
+    parser: argparse.ArgumentParser,
+) -> argparse._MutuallyExclusiveGroup:
+    output = parser.add_mutually_exclusive_group()
     output.add_argument(
         "--all",
         action="store_true",
@@ -51,27 +314,348 @@ def main(argv: Sequence[str] | None = None) -> int:
     output.add_argument(
         "--json", action="store_true", help="print the full report as JSON"
     )
-    options = parser.parse_args(argv)
+    return output
 
-    reports: list[Report] = []
-    failed = False
-    for wheel in options.wheels:
-        try:
-            reports.append(inspect_wheel(wheel))
-        except (InvalidWheelError, OSError) as error:
-            reason = error.strerror if isinstance(error, OSError) else None
-            print(f"slimify: {_printable(wheel)}: {reason or error}", file=sys.stderr)
-            failed = True
 
+def _inspect(options: argparse.Namespace, settings: Settings) -> int:
+    extras = _read_extras(options, "--dependencies", needed=options.dependencies)
+    with _find_wheels(options) as wheels:
+        reports, code = _for_each_wheel(
+            wheels,
+            lambda wheel: (
+                inspect_wheel(wheel, settings),
+                measure_wheel(wheel, settings),
+                measure_dependencies(wheel, extras) if options.dependencies else None,
+            ),
+        )
     if options.json:
-        print(json.dumps([_as_dict(report) for report in reports], indent=2))
+        print(json.dumps([_as_dict(*report) for report in reports], indent=2))
+    elif options.markdown and reports:
+        print("\n\n".join(_as_markdown(*report) for report in reports))
     elif reports:
-        print("\n\n".join(_as_text(report, show_all=options.all) for report in reports))
-    return 2 if failed else 0
+        texts = [_as_text(*report, show_all=options.all) for report in reports]
+        print("\n\n".join(texts))
+    return code
 
 
-def _as_dict(report: Report) -> dict[str, object]:
+def _read_extras(options: argparse.Namespace, other: str, *, needed: bool) -> list[str]:
+    if options.extras and not needed:
+        msg = f"--extras only makes sense with {other}"
+        raise SettingsError(msg)
+    return [e.strip() for e in (options.extras or "").split(",") if e.strip()]
+
+
+@contextmanager
+def _find_wheels(options: argparse.Namespace) -> Generator[list[str]]:
+    """Return the wheels that were given, or make one that is removed afterwards."""
+    package = getattr(options, "package", None)
+    if [bool(options.wheels), options.build, package is not None].count(True) != 1:
+        msg = "give the wheels to look at, or --build to build one"
+        if "package" in options:
+            msg = f"{msg}, or --package to download one"
+        raise SettingsError(msg)
+    if options.wheels:
+        yield options.wheels
+        return
+    with TemporaryDirectory(prefix="slimify-") as directory:
+        if package is not None:
+            yield [str(download_wheel(package, Path(directory)))]
+            return
+        yield [str(build_wheel(Path.cwd(), Path(directory)))]
+
+
+def _slim(options: argparse.Namespace, settings: Settings) -> int:
+    def slim(wheel: str) -> SlimReport:
+        if options.dry_run:
+            return slim_wheel(wheel, None, settings)
+        directory = Path(wheel).parent
+        if options.output is not None:
+            if Path(options.output).resolve() == directory.resolve():
+                msg = "the output would replace it, use --in-place if you want that"
+                raise SettingsError(msg)
+            directory = Path(options.output)
+        return slim_wheel(wheel, directory, settings)
+
+    reports, code = _for_each_wheel(options.wheels, slim)
+    if options.json:
+        print(json.dumps([_slim_as_dict(report) for report in reports], indent=2))
+    elif reports:
+        texts = [_slim_as_text(report, show_all=options.all) for report in reports]
+        print("\n\n".join(texts))
+    return code
+
+
+def _check(options: argparse.Namespace, settings: Settings) -> int:
+    has_total = settings.max_total_size is not None
+    extras = _read_extras(options, "--max-total-size", needed=has_total)
+    with _find_wheels(options) as wheels:
+        results, code = _for_each_wheel(
+            wheels, lambda wheel: _check_wheel(wheel, settings, extras)
+        )
+    for text, passed in results:
+        print(text)
+        code = code or int(not passed)
+    return code
+
+
+def _check_wheel(
+    wheel: str, settings: Settings, extras: Sequence[str]
+) -> tuple[str, bool]:
+    report = inspect_wheel(wheel, settings)
+    problems: list[str] = []
+    details: list[str] = []
+    size = _format_size(report.size)
+    if settings.max_size is not None and report.size > settings.max_size:
+        limit = _format_size(settings.max_size)
+        excess = _format_size(report.size - settings.max_size)
+        problems.append(f"{excess} over the limit of {limit}")
+        details = ["", *_makeup_section(measure_wheel(wheel, settings))]
+    if settings.max_total_size is not None:
+        included = settings.include_dependencies
+        excluded = settings.exclude_dependencies
+        dependencies = measure_dependencies(wheel, extras, included, excluded)
+        total = report.size + dependencies.counted_size
+        some = len(dependencies.counted) < len(dependencies.packages)
+        which = "the dependencies that count" if some else "dependencies"
+        size = f"{size}, {_format_size(total)} with {which}"
+        if total > settings.max_total_size:
+            limit = _format_size(settings.max_total_size)
+            excess = _format_size(total - settings.max_total_size)
+            problems.append(f"{excess} over the total limit of {limit}")
+            section = _dependencies_section(dependencies, report.size, show_all=False)
+            details += ["", *section]
+        if missing := dependencies.missing([*included, *excluded]):
+            names = _printable(", ".join(missing))
+            details += ["", f"Not among the dependencies here: {names}"]
+    if report.flagged:
+        count, savings = _count(report.flagged), _format_size(report.savings)
+        problems.append(f"{count} to remove ({savings}), see slimify inspect")
+    name = f"{_printable(report.wheel.name)} ({size})"
+    lines = [f"{name}: {'; '.join(problems) or 'ok'}", *details]
+    return "\n".join(lines), not problems
+
+
+def _verify(options: argparse.Namespace, _: Settings) -> int:
+    result = verify_wheel(options.before, options.after)
+    for difference in result.differences:
+        print(f"{difference.module}: {_printable(difference.problem)}")
+    if result.not_importable:
+        print(
+            f"Not compared, because the original can't be imported here: "
+            f"{', '.join(result.not_importable)}"
+        )
+    compared, different = len(result.compared), len(result.differences)
+    print(f"Compared {compared} module{'' if compared == 1 else 's'}: ", end="")
+    print(f"{different} changed." if different else "no differences.")
+    if not compared:
+        return _fail("nothing could be compared, are the dependencies installed?")
+    return 1 if different else 0
+
+
+def _diagnose(options: argparse.Namespace, settings: Settings) -> int:
+    wheel, *others = glob.glob(options.wheel) or [options.wheel]
+    if others:
+        msg = f"{options.wheel} matches {len(others) + 1} files, choose one wheel"
+        raise SettingsError(msg)
+    if options.output is not None:
+        directory = Path(wheel).parent
+        if Path(options.output).resolve() == directory.resolve():
+            msg = "the output would replace the wheel, choose another directory"
+            raise SettingsError(msg)
+
+    def show(need: Need) -> None:
+        print(f"Needed: {_printable(_describe(need.item))}", file=sys.stderr)
+
+    diagnosis = diagnose_wheel(
+        wheel,
+        options.output,
+        settings,
+        options.test_command,
+        # A search can take minutes, so show that something happens.
+        on_need=show if sys.stderr.isatty() else None,
+    )
+    if options.json:
+        print(json.dumps(_diagnosis_as_dict(diagnosis), indent=2))
+    else:
+        print(_diagnosis_as_text(diagnosis, show_all=options.all))
+    return 0
+
+
+def _describe(item: Item) -> str:
+    if item.line is None:
+        return item.path
+    if item.line == COMMENTS:
+        return f"{item.path} (comments)"
+    return f"{item.path}:{item.line} {item.name}"
+
+
+def _diagnosis_as_text(diagnosis: Diagnosis, *, show_all: bool) -> str:
+    report = diagnosis.report
+    lines = [
+        f"{_printable(report.wheel.name)} ({_format_size(report.size)})",
+        "",
+        f"Tried to remove {_count_items(diagnosis.tried)}.",
+    ]
+    # Everything that breaks at the same place can be solved there at once.
+    groups: dict[object, list[Need]] = {}
+    for need in diagnosis.needs:
+        problem, item = need.problem, need.item
+        kind = (item.line is None, item.line == COMMENTS)
+        place = (problem.path, problem.line) if problem.path else problem.message
+        groups.setdefault((kind, place), []).append(need)
+    for needs in groups.values():
+        lines += ["", *_need_section(needs, show_all=show_all)]
+
+    lines.append("")
+    if diagnosis.not_importable:
+        lines += ["Not checked, because the original can't be imported here:"]
+        lines += [*_shortened(diagnosis.not_importable, show_all=show_all), ""]
+    if not diagnosis.needs:
+        lines.append("Nothing breaks.")
+    size = _format_size(report.new_size)
+    rest = " without the rest" if diagnosis.needs else ""
+    verb = "Would be" if report.output is None else "Now"
+    lines.append(f"{verb} {size}{rest}, {report.savings_percent:.1f}% smaller.")
+    if extra := report.new_size - diagnosis.size_without_needs:
+        lines.append(f"What is needed takes {_format_size(extra)}.")
+    if report.output is not None:
+        lines.append(f"Written to {_printable(str(report.output))}")
+    return "\n".join(lines)
+
+
+def _need_section(needs: Sequence[Need], *, show_all: bool) -> list[str]:
+    problem = needs[0].problem
+    where = "The command"
+    if problem.path is not None:
+        where = f"{problem.path}:{problem.line}"
+    elif problem.module is not None:
+        where = f"import {problem.module}"
+    lines = [f"{_printable(where)} needs {_count_items([n.item for n in needs])}:"]
+    lines += _shortened([_describe(n.item) for n in needs], show_all=show_all)
+    if problem.code:
+        lines.append(f"Code: {_printable(problem.code)}")
+    message = _printable(problem.message)
+    if len(message) > MESSAGE_LENGTH and not show_all:
+        message = f"{message[:MESSAGE_LENGTH]}..."
+    return [*lines, f"Problem: {message}", f"Tip: {_tip(needs[0].item, problem)}"]
+
+
+def _tip(item: Item, problem: Problem) -> str:
+    if item.line is None:
+        return "leave these files in with the keep setting, or stop using them."
+    if item.line == COMMENTS:
+        return "it reads its own source, so put '# slimify: skip-file' in these files."
+    if "NoneType" in problem.message:
+        return (
+            "allow for a missing docstring there, for example with "
+            '`x.__doc__ or ""`. Python has none with the option -OO either.'
+        )
+    if problem.path is None and problem.module is None:
+        return (
+            "if only a test needs these docstrings, change the test. Otherwise move "
+            "the text that is used to a constant."
+        )
+    return (
+        "the text of these docstrings is used as data. Move that text to a constant "
+        "or an argument, or skip this step when it is missing."
+    )
+
+
+def _count_items(items: Sequence[Item]) -> str:
+    counts = [
+        (sum(i.line is None for i in items), "file"),
+        (sum(bool(i.line) for i in items), "docstring"),
+    ]
+    parts = [f"{n:,} {name}{'' if n == 1 else 's'}" for n, name in counts if n]
+    if comments := sum(i.line == COMMENTS for i in items):
+        parts.append(f"the comments of {_count(range(comments))}")
+    *most, last = parts or ["nothing"]
+    return f"{', '.join(most)} and {last}" if most else last
+
+
+def _diagnosis_as_dict(diagnosis: Diagnosis) -> dict[str, object]:
+    report = diagnosis.report
     return {
+        "wheel": str(report.wheel),
+        "output": None if report.output is None else str(report.output),
+        "size": report.size,
+        "new_size": report.new_size,
+        "savings_percent": round(report.savings_percent, 2),
+        "size_without_needs": diagnosis.size_without_needs,
+        "tried": len(diagnosis.tried),
+        "not_importable": list(diagnosis.not_importable),
+        "needs": [
+            {
+                "path": need.item.path,
+                "kind": _item_kind(need.item),
+                "line": need.item.line or None,
+                "name": need.item.name or None,
+                "problem": {
+                    "message": need.problem.message,
+                    "module": need.problem.module,
+                    "path": need.problem.path,
+                    "line": need.problem.line,
+                    "code": need.problem.code or None,
+                },
+                "tip": _tip(need.item, need.problem),
+            }
+            for need in diagnosis.needs
+        ],
+    }
+
+
+def _item_kind(item: Item) -> str:
+    if item.line is None:
+        return "file"
+    return "comments" if item.line == COMMENTS else "docstring"
+
+
+def _badge(options: argparse.Namespace, settings: Settings) -> int:
+    if options.after is None:
+        report = slim_wheel(options.before, None, settings)
+        size, new_size = report.size, report.new_size
+    else:
+        size = inspect_wheel(options.before).size
+        new_size = inspect_wheel(options.after).size
+    make = badge_json if options.format == "json" else badge_markdown
+    badge = make(size, new_size)
+    if options.output is None:
+        print(badge)
+    else:
+        Path(options.output).write_text(f"{badge}\n", encoding="utf-8")
+    return 0
+
+
+def _for_each_wheel(
+    wheels: Iterable[str], action: Callable[[str], Result]
+) -> tuple[list[Result], int]:
+    """Go on after a wheel that can't be read, and return the exit code too."""
+    results: list[Result] = []
+    code = 0
+    # Not every shell expands dist/*.whl, those on Windows for example don't.
+    for wheel in [path for given in wheels for path in glob.glob(given) or [given]]:
+        try:
+            results.append(action(wheel))
+        except (
+            InvalidWheelError,
+            SettingsError,
+            DependencyError,
+            OSError,
+        ) as error:
+            reason = error.strerror if isinstance(error, OSError) else None
+            code = _fail(f"{wheel}: {reason or error}")
+    return results, code
+
+
+def _fail(message: str) -> int:
+    print(f"slimify: {_printable(message)}", file=sys.stderr)
+    return 2
+
+
+def _as_dict(
+    report: Report, makeup: Makeup, dependencies: Dependencies | None
+) -> dict[str, object]:
+    result = {
         "wheel": str(report.wheel),
         "size": report.size,
         "savings": report.savings,
@@ -86,11 +670,131 @@ def _as_dict(report: Report) -> dict[str, object]:
             for file in report.flagged
         ],
         "in_use": list(report.in_use),
+        "installed_size": makeup.installed_size,
+        "parts": [
+            {
+                "kind": part.kind.value,
+                "size": part.size,
+                "installed_size": part.installed_size,
+                "files": part.files,
+            }
+            for part in makeup.parts
+        ],
+        "largest": [
+            {
+                "path": file.path,
+                "size": file.size,
+                "installed_size": file.installed_size,
+            }
+            for file in makeup.largest
+        ],
+    }
+    if dependencies is not None:
+        result["dependencies"] = {
+            "environment": dependencies.environment,
+            "size": dependencies.size,
+            "direct": [
+                {
+                    "name": direct.package.name,
+                    "version": direct.package.version,
+                    "total": direct.total,
+                    "freed": direct.freed,
+                    "freed_packages": direct.freed_packages,
+                }
+                for direct in dependencies.direct
+            ],
+            "packages": [
+                {
+                    "name": package.name,
+                    "version": package.version,
+                    "size": package.size,
+                    "needed_by": list(package.needed_by),
+                }
+                for package in dependencies.packages
+            ],
+        }
+    return result
+
+
+def _slim_as_dict(report: SlimReport) -> dict[str, object]:
+    return {
+        "wheel": str(report.wheel),
+        "output": None if report.output is None else str(report.output),
+        "size": report.size,
+        "new_size": report.new_size,
+        "savings": report.savings,
+        "savings_percent": round(report.savings_percent, 2),
+        "removed": [
+            {"path": file.path, "category": file.category.value, "size": file.size}
+            for file in report.removed
+        ],
+        "changed": [
+            {"path": file.path, "size": file.size, "new_size": file.new_size}
+            for file in report.changed
+        ],
+        "skipped": [
+            {"path": file.path, "reason": file.reason} for file in report.skipped
+        ],
+        "reads_docstrings": list(report.reads_docstrings),
     }
 
 
-def _as_text(report: Report, *, show_all: bool) -> str:
-    lines = [f"{_printable(report.wheel.name)} ({_format_size(report.size)})", ""]
+def _slim_as_text(report: SlimReport, *, show_all: bool) -> str:
+    size, new_size = _format_size(report.size), _format_size(report.new_size)
+    lines = [f"{_printable(report.wheel.name)} ({size})", ""]
+    if report.removed:
+        lines += [f"Removed {_count(report.removed)}:"]
+        lines += _shortened([file.path for file in report.removed], show_all=show_all)
+        lines += [""]
+    if report.changed:
+        saved = sum(file.size - file.new_size for file in report.changed)
+        lines += [
+            f"Shortened {_count(report.changed)} by {_format_size(saved)} "
+            "before compression.",
+            "",
+        ]
+    if report.skipped:
+        lines += [f"Left {_count(report.skipped)} unchanged, to be safe:"]
+        entries = [f"{file.path}: {file.reason}" for file in report.skipped]
+        lines += [*_shortened(entries, show_all=show_all), ""]
+    if report.reads_docstrings:
+        lines += ["These files read docstrings, so compare the wheels with verify:"]
+        lines += _shortened(report.reads_docstrings, show_all=show_all)
+        lines += [""]
+
+    if not report.savings:
+        lines.append("Nothing to remove.")
+    else:
+        verb = "Would be" if report.output is None else "Now"
+        lines.append(f"{verb} {new_size}, {report.savings_percent:.1f}% smaller.")
+    if report.output is None:
+        lines.append("This was a dry run, so nothing was written.")
+    else:
+        lines.append(f"Written to {_printable(str(report.output))}")
+    return "\n".join(lines)
+
+
+def _shortened(entries: Sequence[str], *, show_all: bool) -> list[str]:
+    shown = entries if show_all else entries[:SHOWN_PER_CATEGORY]
+    lines = [f"  {_printable(entry)}" for entry in shown]
+    if hidden := len(entries) - len(shown):
+        lines.append(f"  and {hidden} more (use --all to list them)")
+    return lines
+
+
+def _as_text(
+    report: Report,
+    makeup: Makeup,
+    dependencies: Dependencies | None,
+    *,
+    show_all: bool,
+) -> str:
+    size, installed = _format_size(report.size), _format_size(makeup.installed_size)
+    lines = [f"{_printable(report.wheel.name)} ({size}, {installed} installed)", ""]
+    lines += [*_makeup_section(makeup), ""]
+    if dependencies is not None:
+        section = _dependencies_section(dependencies, report.size, show_all=show_all)
+        lines += [*section, ""]
     for category, title in TITLES.items():
         files = [file for file in report.flagged if file.category is category]
         if files:
@@ -110,6 +814,122 @@ def _as_text(report: Report, *, show_all: bool) -> str:
     else:
         lines.append("No unnecessary files found.")
     return "\n".join(lines)
+
+
+def _makeup_section(makeup: Makeup) -> list[str]:
+    lines = ["Made of:"]
+    for part in makeup.parts:
+        share = f"{100 * part.size / makeup.size:.1f}%"
+        lines.append(f"  {_format_size(part.size):>9}  {share:>6}  {_title(part.kind)}")
+    lines += ["", "Largest files:"]
+    lines += [
+        f"  {_format_size(file.size):>9}  {_printable(file.path)}"
+        for file in makeup.largest
+    ]
+    return lines
+
+
+def _dependencies_section(
+    dependencies: Dependencies, size: int, *, show_all: bool
+) -> list[str]:
+    if not dependencies.packages:
+        return [f"No dependencies, for {dependencies.environment}."]
+    lines = [f"With {_dependencies_summary(dependencies, size)}."]
+    if skipped := len(dependencies.packages) - len(dependencies.counted):
+        counted = _format_size(size + dependencies.counted_size)
+        lines.append(f"Without the {skipped} that you don't count, it is {counted}.")
+    lines.append("")
+    lines += ["  Brings in  Saves if dropped"]
+    rows = [
+        f"  {_format_size(d.total):>9}  {_format_size(d.freed):>16}  "
+        f"{_name_package(d.package)}"
+        for d in dependencies.direct
+    ]
+    lines += _limited(rows, show_all=show_all)
+    lines += ["", "Largest packages:"]
+    rows = [
+        f"  {_format_size(package.size):>9}  {_name_package(package)}, "
+        f"needed by {_printable(', '.join(package.needed_by))}"
+        f"{'' if package in dependencies.counted else ' (not counted)'}"
+        for package in dependencies.packages
+    ]
+    return [*lines, *_limited(rows, show_all=show_all)]
+
+
+def _dependencies_summary(dependencies: Dependencies, size: int) -> str:
+    count = len(dependencies.packages)
+    return (
+        f"{count} {'dependency' if count == 1 else 'dependencies'}, it is "
+        f"{_format_size(size + dependencies.size)} to download "
+        f"for {dependencies.environment}"
+    )
+
+
+def _name_package(package: Package) -> str:
+    return _printable(f"{package.name} {package.version}")
+
+
+def _limited(rows: Sequence[str], *, show_all: bool) -> list[str]:
+    shown = rows if show_all else rows[:SHOWN_PER_CATEGORY]
+    hidden = len(rows) - len(shown)
+    return [*shown, *([f"  and {hidden} more (use --all)"] if hidden else [])]
+
+
+def _as_markdown(
+    report: Report, makeup: Makeup, dependencies: Dependencies | None
+) -> str:
+    size, installed = _format_size(report.size), _format_size(makeup.installed_size)
+    lines = [
+        f"### {_markdown_code(report.wheel.name)}",
+        "",
+        f"{size} to download, {installed} installed.",
+        "",
+        "| Made of | Download | Share | Installed |",
+        "| --- | ---: | ---: | ---: |",
+    ]
+    lines += [
+        f"| {_title(part.kind)} | {_format_size(part.size)} "
+        f"| {100 * part.size / makeup.size:.1f}% "
+        f"| {_format_size(part.installed_size)} |"
+        for part in makeup.parts
+    ]
+    lines += ["", "| Largest files | Download |", "| --- | ---: |"]
+    lines += [
+        f"| {_markdown_code(file.path)} | {_format_size(file.size)} |"
+        for file in makeup.largest
+    ]
+    if dependencies is not None and dependencies.packages:
+        lines += [
+            "",
+            f"With {_dependencies_summary(dependencies, report.size)}.",
+            "",
+            "| Dependency | Brings in | Saves if dropped |",
+            "| --- | ---: | ---: |",
+        ]
+        lines += [
+            f"| {_markdown_code(_name_package(direct.package))} "
+            f"| {_format_size(direct.total)} | {_format_size(direct.freed)} |"
+            for direct in dependencies.direct
+        ]
+    if report.flagged:
+        lines += [
+            "",
+            f"Without {_count(report.flagged)} that look unnecessary, it would be "
+            f"about {report.savings_percent:.1f}% smaller.",
+        ]
+    return "\n".join(lines)
+
+
+def _markdown_code(text: str) -> str:
+    """Show a name from a wheel as it is, so that it can't add its own Markdown."""
+    text = _printable(text).replace("`", "'").replace("|", "\\|")
+    return f"`{text}`"
+
+
+def _title(kind: Kind | Category) -> str:
+    if isinstance(kind, Category):
+        return f"{TITLES[kind]} (unnecessary)"
+    return KIND_TITLES[kind]
 
 
 def _section(title: str, files: Sequence[FlaggedFile], *, show_all: bool) -> list[str]:

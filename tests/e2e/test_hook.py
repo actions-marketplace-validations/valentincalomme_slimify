@@ -1,0 +1,68 @@
+"""Run the hook on a project, with prek."""
+
+import random
+import shutil
+import sys
+from pathlib import Path
+
+import pytest
+
+from tests.e2e.conftest import run
+
+ROOT = Path(__file__).parents[2]
+PROJECT = """\
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "greetings"
+version = "1.0"
+
+[tool.slimify]
+max-size = "10kB"
+"""
+
+
+@pytest.mark.network
+def test_hook_builds_and_checks_the_wheel(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It passes for a small and tidy package, and fails for a large one."""
+    hooks, project = tmp_path / "hooks", tmp_path / "project"
+    # A repository of its own, so that changes that are not committed count too.
+    hooks.mkdir()
+    for name in ("pyproject.toml", "README.md", ".pre-commit-hooks.yaml"):
+        shutil.copy(ROOT / name, hooks)
+    shutil.copytree(
+        ROOT / "src", hooks / "src", ignore=shutil.ignore_patterns("__pycache__")
+    )
+    package = project / "greetings"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text("x = 1\n", encoding="utf-8")
+    (project / "pyproject.toml").write_text(PROJECT, encoding="utf-8")
+    for repository in (hooks, project):
+        git = [
+            "git",
+            "-C",
+            str(repository),
+            "-c",
+            "user.name=x",
+            "-c",
+            "user.email=x@x",
+        ]
+        run([*git, "init", "--quiet"])
+        run([*git, "add", "."])
+        run([*git, "commit", "--quiet", "--no-verify", "-m", "Start"])
+
+    monkeypatch.chdir(project)
+    hook = ["try-repo", str(hooks), "slimify-check", "--stage", "pre-push", "-v"]
+    command: list[str | Path] = [sys.executable, "-m", "prek", *hook]
+    home = str(tmp_path / "home")
+    output = run(command, PREK_HOME=home)
+    assert "greetings-1.0-" in output
+    assert ": ok" in output
+
+    (package / "data.bin").write_bytes(random.Random(0).randbytes(20_000))
+    output = run(command, check=False, PREK_HOME=home)
+    assert "over the limit of 10.0 kB" in output

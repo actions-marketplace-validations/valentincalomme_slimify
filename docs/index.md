@@ -1,53 +1,43 @@
 # Slimify
 
-Python Build Slimmer: Only What You Need.
+Keep Python wheels tidy and small.
 
-## Inspect a wheel
+Wheels often hold files that their users never need, such as tests, C sources and development leftovers. Everyone who installs the package downloads them. Slimify finds them, and writes a smaller wheel without them.
 
-Point slimify at a wheel you built. It lists the files that look unnecessary and estimates how much smaller the wheel would be without them. The wheel is not changed.
+## Install
 
-```console
-$ slimify inspect dist/networkx-3.7-py3-none-any.whl
-networkx-3.7-py3-none-any.whl (2.1 MB)
+Slimify has not been released on PyPI yet. Install it from GitHub, with Python 3.11 or later. It has no dependencies.
 
-Tests: 307 files, 998.6 kB
-   138.1 kB  networkx/drawing/tests/baseline/test_display_complex.png
-    86.1 kB  networkx/algorithms/flow/tests/wlm3.gpickle.bz2
-    ...
-   528.9 kB  in 297 more (use --all to list them)
-
-Not counted: 2 files with such a name that the package itself seems to use.
-
-Without 307 files, the wheel would be about 998.6 kB (46.6%) smaller.
+```bash
+uv tool install git+https://github.com/valentincalomme/slimify
 ```
 
-You can pass several wheels at once. Use `--all` to list every file, or `--json` for a report that other tools can read. The exit code is 0, also when files are found, and 2 when a wheel can't be read.
+## Quick start
 
-### What it looks for
+Look at what a wheel is made of, and what it could do without. The wheel is not changed.
 
-| Category | Examples |
-| --- | --- |
-| `tests` | `tests/`, `test/`, `conftest.py`, and `test_*.py` files that define tests |
-| `docs` | `docs/`, `examples/`, `benchmarks/`, `README.md` |
-| `sources` | `.c`, `.cpp`, `.pyx` and similar, but not headers or `.pxd` files |
-| `bytecode` | `__pycache__/`, and `.pyc` files next to their `.py` file |
-| `leftovers` | `.gitignore`, `setup.py`, `pyproject.toml`, `.DS_Store` |
+```console
+--8<-- "tests/usage/inspect.console"
+```
 
-### What it leaves alone
+Then write the smaller wheel, under the same name, to another directory:
 
-A name alone can mislead: `django.test` is part of Django's public API. So slimify reads the code with `ast`, follows the imports from the rest of the package and from its entry points, and does not count the files it reaches. It also leaves out most files whose name appears in a string in the code, because the package may open them.
+```console
+--8<-- "tests/usage/slim.console"
+```
 
-This is still an estimate. Slimify can't see imports in compiled code, names that are put together at runtime, or other packages that use your tests. Check the list before you exclude files.
+The new wheel installs like the old one.
 
-## Background
+## Where to go next
 
-Python packages sometimes contain unnecessary files which bloat the size needed to be downloaded over the internet.
-
-Slimify is a package that provides several utilities regarding build size.
-
-- Ability to warn/fail a build if the resulting artifact contains unnecessary file
-- Ability to estimate the size reduction of a particular package
-- Ability to suggest how to reduce the size (i.e. add ignore statements etc.)
-- Ability to add build hooks that reduce the size of the package (i.e. remove assert statements, pyminify, replace spaces with tabs, remove comments, obfuscate/remame methods and variables, remove empty lines, increase line length, remove type hints (optional), remove docstrings (optional)
-- Pre-commit hook to verify total size of build to catch potential random increases
-- Find missing wheels
+- [See what a wheel is made of](makeup.md) explains the report of `slimify inspect`.
+- [Slim a wheel](slimming.md) explains what is removed, and how to go further than files.
+- [Configuration](configuration.md) shows how to keep settings in your project.
+- [Limit the size](limits.md) stops wheels that are too large, with a GitHub Action or a hook.
+- [Compare two wheels](verify.md) finds out whether the smaller one still works.
+- [Find what a package needs](diagnose.md) shows which docstrings it breaks without, and what to change.
+- [Make a badge](badge.md) shows the world how much you saved.
+- [Use it from Python](python.md) is for your own build scripts.
+- [How it stays safe](safety.md) describes the checks, and what slimify can't know.
+- [Command reference](reference.md) lists every option.
+- [Ideas](ideas.md) is what may come later.

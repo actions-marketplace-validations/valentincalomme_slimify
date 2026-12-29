@@ -1,0 +1,26 @@
+# Copyright 2026 The greetings authors
+import json  # noqa: F401
+
+DEFAULT = "Hello"  # translated elsewhere
+
+
+def greet(name: str, word: str = DEFAULT) -> str:
+
+
+
+
+
+
+
+
+
+
+
+
+    # TODO: support several names
+    return _join(word, name)
+
+
+def _join(*parts: str) -> str:
+
+    return ", ".join(parts)

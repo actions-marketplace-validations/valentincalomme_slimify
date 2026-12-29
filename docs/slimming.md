@@ -1,0 +1,179 @@
+# Slim a wheel
+
+`slimify slim` writes a smaller copy of a wheel, under the same name. Say where it goes with one of these:
+
+- `-o DIRECTORY` writes it to another directory.
+- `--in-place` replaces the wheel.
+- `--dry-run` writes nothing, and reports what would change.
+
+You can pass several wheels. A wheel that can't be made smaller is copied as it is.
+
+## Try it first
+
+A dry run does all the work and then throws the result away, so its numbers are exact.
+
+```console
+--8<-- "tests/usage/dry_run.console"
+```
+
+## Unnecessary files
+
+By default slimify only removes files, and leaves your code as it is. `slimify inspect` lists them.
+
+| Category | Examples |
+| --- | --- |
+| `tests` | `tests/`, `test/`, `conftest.py`, and `test_*.py` files that define tests |
+| `docs` | `docs/`, `examples/`, `benchmarks/`, `README.md` |
+| `sources` | `.c`, `.cpp`, `.pyx` and similar, but not headers or `.pxd` files |
+| `bytecode` | `__pycache__/`, and `.pyc` files next to their `.py` file |
+| `leftovers` | `.gitignore`, `setup.py`, `pyproject.toml`, `.DS_Store` |
+| `chosen` | files that you asked to remove with `--remove` |
+
+A name alone can mislead: `django.test` is part of Django's public API. So slimify reads the code with `ast`, follows the imports from the rest of the package and from its entry points, and leaves the files it reaches alone. It also leaves most files alone whose name appears in a string in the code, because the package may open them.
+
+## Choose files yourself
+
+Other packages may use your tests, and slimify can't see that. Use `--keep` for files that have to stay, and `--remove` for files that can go too. Both can be repeated, and `--keep` wins.
+
+```console
+--8<-- "tests/usage/keep.console"
+```
+
+A pattern is compared with the path once installed, such as `greetings/tests/data.csv`. A `*` matches any text, slashes included. The name of a directory covers everything in it. Put patterns between quotes, or your shell may fill them in.
+
+Files that you keep are not changed either.
+
+## Code
+
+Comments and docstrings only go if you ask for it, and you choose which ones. The examples below all start from this module:
+
+```python
+--8<-- "tests/usage/code/original.txt"
+```
+
+Lines are left empty rather than removed, so that line numbers in tracebacks still match your repository.
+
+## Comments
+
+`--comments` takes one or more of these, separated by commas, as in `--comments directives,todos`.
+
+| Kind | What goes |
+| --- | --- |
+| `directives` | Comments for tools, such as `noqa`, `type: ignore`, `pragma: no cover` and `fmt: off`. In `# why  # noqa` the explanation stays. |
+| `todos` | Comments that start with `TODO`, `FIXME`, `XXX` or `HACK`, with the lines below that are indented further |
+| `all` | All comments |
+
+=== "directives"
+
+    ```python
+    --8<-- "tests/usage/code/comments-directives.txt"
+    ```
+
+=== "todos"
+
+    ```python
+    --8<-- "tests/usage/code/comments-todos.txt"
+    ```
+
+=== "all"
+
+    ```python
+    --8<-- "tests/usage/code/comments-all.txt"
+    ```
+
+For anything else, use a pattern that starts with `#`. For example, `--comments "todos,# region*"` also removes comments that start with `# region`.
+
+These always stay:
+
+- licence and copyright notices, wherever they are
+- the `#!` line and the encoding at the top of a file
+
+## Docstrings
+
+`--docstrings` takes one or more parts to remove, separated by commas. What fits depends on your package: editors show docstrings when people use a library, but nobody sees them in a tool that is only used as a command.
+
+| Part | What goes |
+| --- | --- |
+| `sections` | Sections such as `Args`, `Returns` and `Raises`, in Google, NumPy and Sphinx style |
+| `doctests` | Examples that start with `>>>`, with their output, and the title above if nothing else is left under it |
+| `details` | Everything after the first paragraph |
+| `all` | The whole docstring |
+
+=== "sections"
+
+    ```python
+    --8<-- "tests/usage/code/docstrings-sections.txt"
+    ```
+
+=== "doctests"
+
+    ```python
+    --8<-- "tests/usage/code/docstrings-doctests.txt"
+    ```
+
+=== "details"
+
+    ```python
+    --8<-- "tests/usage/code/docstrings-details.txt"
+    ```
+
+=== "all"
+
+    ```python
+    --8<-- "tests/usage/code/docstrings-all.txt"
+    ```
+
+Your documentation site is built from the repository, so it stays complete.
+
+### Choose whose docstrings
+
+Put a scope and a colon in front of a part to remove it from some docstrings only. With `--docstrings private:all`, public docstrings stay:
+
+```python
+--8<-- "tests/usage/code/docstrings-private.txt"
+```
+
+These are the scopes:
+
+| Scope | Whose docstrings |
+| --- | --- |
+| `modules`, `classes`, `functions`, `methods` | Everything of that kind |
+| `public`, `private` | Everything that users of your package can or can't see |
+| `magic`, or `magic-methods` | Methods such as `__init__` and `__len__` |
+| `init-modules` | `__init__.py` files |
+| `public-modules`, `public-classes`, `public-functions`, `public-methods` | Public items of one kind |
+| `private-modules`, `private-classes`, `private-functions`, `private-methods` | Private items of one kind |
+
+You can combine as many as you like, and each one adds to the others:
+
+| `--docstrings` | What goes |
+| --- | --- |
+| `init-modules:all,private-modules:all` | The docstrings of `__init__.py` files and private modules |
+| `sections,magic:all` | Sections everywhere, and all of the docstrings of magic methods |
+| `private:details,public:doctests` | All but the first paragraph of private docstrings, and the doctests in public ones |
+
+Private are names that start with an underscore, everything inside a private class, and functions inside functions. Magic methods are public, unless their class is private. A module is private when its own name or that of a directory above it starts with an underscore. This is about the docstring at the top of the module: what is in it goes by its own name, because it is often imported somewhere public.
+
+### What always stays
+
+Some docstrings always stay, because people see them:
+
+- those of functions with a `command`, `group` or `callback` decorator, which Click and Typer show as help
+- the docstring of a module that uses its own `__doc__`, for example as the description of a command
+
+If other code reads docstrings while running, slimify says so. Compare the wheels in that case:
+
+```console
+--8<-- "tests/usage/verify.console"
+```
+
+## Protect code
+
+Two comments tell slimify to leave code alone:
+
+- A comment that starts with `# slimify: keep` stays. Behind a docstring, or on the line with `def` or `class`, it keeps the docstring too.
+- `# slimify: skip-file` anywhere in a file keeps the whole file as it is.
+
+## When to slim
+
+Slim a wheel after all other steps that change it, such as `auditwheel`, and before you sign or upload it. Slimify refuses wheels with a signature inside, because changing them would break it.
