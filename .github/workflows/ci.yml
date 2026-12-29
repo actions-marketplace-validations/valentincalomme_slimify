@@ -12,6 +12,7 @@ on:
 
 env:
   UV_VERSION: "0.14.0"
+  JUST_VERSION: "1.60.0"
   # Fail when uv.lock doesn't match pyproject.toml, instead of updating it
   UV_LOCKED: "1"
 
@@ -21,22 +22,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # The pre-commit hooks need 3.12
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
+      - name: Set up uv and just
+        run: pipx install "uv==$UV_VERSION" && pipx install "rust-just==$JUST_VERSION"
 
-      - name: Set up uv
-        run: pipx install "uv==$UV_VERSION"
+      - name: Run the linters
+        run: just lint
 
-      - name: Install dependencies
-        run: make install
-
-      - name: Run QA
-        run: make qa
+      - name: Run the type checker
+        run: just typecheck
 
       - name: Build the documentation
-        run: make docs
+        run: just docs
 
   test:
     runs-on: ${{ matrix.os }}-latest
@@ -48,28 +44,41 @@ jobs:
           - macos
           - windows
           - ubuntu
-        target:
+        python:
           - "3.11"
           - "3.12"
           - "3.13"
           - "3.14"
           - "3.15"
-        include:
-          - os: ubuntu
-            target: lowest
-          - os: ubuntu
-            target: highest
-    env:
-      # These two choose other versions than uv.lock on purpose
-      UV_LOCKED: ${{ contains(fromJSON('["lowest", "highest"]'), matrix.target) && '0' || '1' }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up uv
-        run: pipx install "uv==${{ env.UV_VERSION }}"
+      - name: Set up uv and just
+        shell: bash
+        run: pipx install "uv==$UV_VERSION" && pipx install "rust-just==$JUST_VERSION"
 
       - name: Run tests
-        run: make test-${{ matrix.target }}
+        run: just test-on ${{ matrix.python }}
+
+  dependencies:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        versions:
+          - lowest
+          - highest
+    env:
+      # These choose other versions than uv.lock on purpose
+      UV_LOCKED: "0"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up uv and just
+        run: pipx install "uv==$UV_VERSION" && pipx install "rust-just==$JUST_VERSION"
+
+      - name: Run tests
+        run: just test-${{ matrix.versions }}
 
   action:
     runs-on: ${{ matrix.os }}-latest

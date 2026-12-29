@@ -4,9 +4,10 @@ import enum
 import os
 import re
 import tomllib
-from collections.abc import Collection, Mapping
-from dataclasses import dataclass
+from collections.abc import Collection, Iterable, Mapping
+from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Any
 
 __all__ = ["Comments", "Docstrings", "Settings", "SettingsError", "load_settings"]
 
@@ -140,7 +141,7 @@ def load_settings(
     if `config` can't be opened.
     """
     environ = os.environ if environ is None else environ
-    values: dict[str, object] = {}
+    values: dict[str, Any] = {}
 
     path = Path(config) if config is not None else _find_config(Path(directory))
     if path is not None:
@@ -157,7 +158,7 @@ def load_settings(
 
     for key, value in (options or {}).items():
         values[KEYS[key]] = _convert(key, value, f"--{key}")
-    return Settings(**values)  # type: ignore[arg-type]
+    return Settings(**values)
 
 
 def parse_size(text: str) -> int:
@@ -210,7 +211,7 @@ def _convert(key: str, value: object, origin: str) -> object:
             if key in NAMES:
                 return chosen
             try:
-                Settings(**{KEYS[key]: chosen})  # type: ignore[arg-type]
+                replace(Settings(), **{KEYS[key]: chosen})
             except SettingsError as error:
                 msg = f"{origin}: {error}"
                 raise SettingsError(msg) from error
@@ -237,5 +238,5 @@ def _split(key: str, text: str) -> str | list[str]:
     return [part.strip() for part in text.split(",") if part.strip()]
 
 
-def _choices(values: object) -> str:
-    return ", ".join(str(value) for value in values)  # type: ignore[attr-defined]
+def _choices(values: Iterable[object]) -> str:
+    return ", ".join(str(value) for value in values)

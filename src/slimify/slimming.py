@@ -10,6 +10,7 @@ import re
 import shutil
 import tempfile
 import zipfile
+import zlib
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
@@ -233,12 +234,26 @@ def _write(
                 data = changed.get(name, b"")
                 if name not in changed:
                     data = contents.archive.read(name)
-            # The same input has to give the same output, on any computer.
+            # The same input has to give the same output, so nothing here is random.
             entry = zipfile.ZipInfo(name, info.date_time)
             entry.compress_type = zipfile.ZIP_DEFLATED if data else zipfile.ZIP_STORED
             entry.external_attr = info.external_attr
             entry.create_system = info.create_system
-            archive.writestr(entry, data, compresslevel=9)
+            archive.writestr(entry, data, compresslevel=_best_level(data))
+
+
+def _best_level(data: bytes) -> int:
+    """Return the compression level that makes the data smallest.
+
+    The highest one isn't always the best. Python on Windows compresses with zlib-ng
+    since 3.14, where small files can get larger with it.
+    """
+
+    def size(level: int) -> int:
+        compressor = zlib.compressobj(level, wbits=-zlib.MAX_WBITS)
+        return len(compressor.compress(data) + compressor.flush())
+
+    return min((9, 6), key=size)
 
 
 def _update_record(

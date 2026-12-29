@@ -48,7 +48,7 @@ def read(name: str) -> str:
 def run(command: str, directory: Path) -> str:
     """Run a command such as `ruff format` and return what it prints.
 
-    The tests that need this are skipped without the linters. `make docs` has them.
+    The tests that need this are skipped without the tools. `just docs` has them.
     """
     pytest.importorskip(command.split()[0])
     result = subprocess.run(
