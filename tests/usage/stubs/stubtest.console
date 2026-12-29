@@ -1,0 +1,2 @@
+$ MYPYPATH=stubs stubtest shelf
+Success: no issues found in 2 modules

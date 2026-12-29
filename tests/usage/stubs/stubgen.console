@@ -1,0 +1,3 @@
+$ stubgen --package shelf --output stubs
+Processed 2 modules
+Generated files under stubs/shelf/
