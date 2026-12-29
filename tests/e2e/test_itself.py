@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from slimify.settings import Docstrings, Level, Settings
+from slimify.settings import Settings
 from slimify.slimming import slim_wheel
 from slimify.verification import verify_wheel
 from tests.e2e.conftest import Environment, run, run_python
@@ -24,12 +24,12 @@ def wheel(environment: Environment, tmp_path_factory: pytest.TempPathFactory) ->
 
 
 @pytest.mark.network
-@pytest.mark.parametrize("docstrings", [Docstrings.TRIM, Docstrings.REMOVE])
+@pytest.mark.parametrize("docstrings", ["sections,doctests", "all"])
 def test_slimmed_slimify_still_works(
-    tmp_path: Path, environment: Environment, wheel: Path, docstrings: Docstrings
+    tmp_path: Path, environment: Environment, wheel: Path, docstrings: str
 ) -> None:
     """It passes its own tests, and slims its own wheel to the very same file."""
-    settings = Settings(level=Level.COMMENTS, docstrings=docstrings)
+    settings = Settings(comments=("all",), docstrings=tuple(docstrings.split(",")))
     report = slim_wheel(wheel, tmp_path / "slimmed", settings)
     assert report.output is not None
     assert report.new_size < report.size
@@ -41,7 +41,7 @@ def test_slimmed_slimify_still_works(
     origin = run_python(site, "-c", "import slimify; print(slimify.__file__)")
     assert Path(origin.strip()).is_relative_to(site), "another copy was tested"
 
-    options = ["--level", "comments", "--docstrings", docstrings.value]
+    options = ["--comments", "all", "--docstrings", docstrings]
     output = tmp_path / "again"
     run_python(site, "-m", "slimify", "slim", wheel, "-o", output, *options)
     assert (output / wheel.name).read_bytes() == report.output.read_bytes()

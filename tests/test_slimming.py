@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from slimify.inspection import InvalidWheelError
-from slimify.settings import Docstrings, Level, Settings
+from slimify.settings import Settings
 from slimify.slimming import slim_wheel
 from tests.demo import WHEEL_NAME, build_wheel, digest, read_wheel
 
@@ -17,7 +17,7 @@ TESTS = {
     "greetings/tests/names.csv",
     "greetings/tests/test_core.py",
 }
-EVERYTHING = Settings(level=Level.COMMENTS, docstrings=Docstrings.REMOVE)
+EVERYTHING = Settings(comments=("all",), docstrings=("all",))
 
 
 def record_of(wheel: Path) -> dict[str, tuple[str, str]]:
@@ -39,14 +39,14 @@ def test_removes_only_files_by_default(tmp_path: Path) -> None:
     assert report.changed == ()
 
 
-@pytest.mark.parametrize("level", Level)
-@pytest.mark.parametrize("docstrings", Docstrings)
+@pytest.mark.parametrize("comments", [(), ("directives", "todos"), ("all",)])
+@pytest.mark.parametrize("docstrings", [(), ("sections", "doctests"), ("all",)])
 def test_wheel_is_smaller_and_complete(
-    tmp_path: Path, level: Level, docstrings: Docstrings
+    tmp_path: Path, comments: tuple[str, ...], docstrings: tuple[str, ...]
 ) -> None:
     """Whatever the settings, RECORD matches the files, which installers check."""
     wheel = build_wheel(tmp_path)
-    settings = Settings(level=level, docstrings=docstrings)
+    settings = Settings(comments=comments, docstrings=docstrings)
     report = slim_wheel(wheel, tmp_path / "out", settings)
     assert report.output is not None
     assert report.size == wheel.stat().st_size
@@ -66,12 +66,14 @@ def test_each_setting_saves_more(tmp_path: Path) -> None:
     """Going further is worth something."""
     wheel = build_wheel(tmp_path)
     sizes = [
-        slim_wheel(wheel, None, Settings(level=level, docstrings=docstrings)).new_size
-        for level, docstrings in [
-            (Level.FILES, Docstrings.KEEP),
-            (Level.COMMENTS, Docstrings.KEEP),
-            (Level.COMMENTS, Docstrings.TRIM),
-            (Level.COMMENTS, Docstrings.REMOVE),
+        slim_wheel(
+            wheel, None, Settings(comments=comments, docstrings=docstrings)
+        ).new_size
+        for comments, docstrings in [
+            ((), ()),
+            (("all",), ()),
+            (("all",), ("sections",)),
+            (("all",), ("all",)),
         ]
     ]
     assert sizes == sorted(set(sizes), reverse=True)
@@ -92,6 +94,16 @@ def test_removes_comments_and_docstrings(tmp_path: Path) -> None:
         "greetings/cli.py",
         "greetings/core.py",
     }
+
+
+def test_kinds_of_modules(tmp_path: Path) -> None:
+    """Where a module is in the wheel decides which scopes it is in."""
+    source = '"""Doc."""\nx = 1\n'
+    names = ["greetings/_a.py", "greetings/b.py", "greetings/_c/__init__.py"]
+    wheel = build_wheel(tmp_path, dict.fromkeys(names, source))
+    report = slim_wheel(wheel, None, Settings(docstrings=("private-modules:all",)))
+    changed = {file.path for file in report.changed}
+    assert changed == {"greetings/_a.py", "greetings/_c/__init__.py"}
 
 
 def test_dry_run_writes_nothing(tmp_path: Path) -> None:
@@ -151,7 +163,7 @@ def test_wheel_without_anything_to_remove_is_copied(tmp_path: Path) -> None:
 def test_keep_protects_files(tmp_path: Path) -> None:
     """What is kept is not removed, nor what it needs, and it is not edited."""
     settings = Settings(
-        level=Level.COMMENTS, keep=("greetings/tests/test_core.py", "greetings/cli.py")
+        comments=("all",), keep=("greetings/tests/test_core.py", "greetings/cli.py")
     )
     wheel = build_wheel(tmp_path)
     report = slim_wheel(wheel, tmp_path / "out", settings)
@@ -204,7 +216,7 @@ def test_warns_about_code_that_reads_docstrings(tmp_path: Path) -> None:
     """Only when docstrings change."""
     wheel = build_wheel(tmp_path, {"greetings/odd.py": "print(len.__doc__)\n"})
     assert slim_wheel(wheel, None, EVERYTHING).reads_docstrings == ("greetings/odd.py",)
-    comments = Settings(level=Level.COMMENTS)
+    comments = Settings(comments=("all",))
     assert slim_wheel(wheel, None, comments).reads_docstrings == ()
 
 

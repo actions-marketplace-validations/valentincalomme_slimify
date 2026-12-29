@@ -1,4 +1,4 @@
-$ slimify slim dist/*.whl --dry-run --level comments --docstrings remove
+$ slimify slim dist/*.whl --dry-run --comments all --docstrings all
 greetings-1.0-py3-none-any.whl (4.9 kB)
 
 Removed 3 files:

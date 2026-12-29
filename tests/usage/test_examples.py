@@ -15,7 +15,7 @@ import pytest
 
 from slimify import cli
 from slimify._source import slim_source
-from slimify.settings import KEYS, Docstrings, Level, load_settings
+from slimify.settings import KEYS, SCOPES, Comments, Docstrings, Settings, load_settings
 from tests.usage.files import prepare
 
 HERE = Path(__file__).parent
@@ -110,20 +110,43 @@ def test_configuration_examples(tmp_path: Path) -> None:
         for name in ("slimify.toml", "pyproject.toml")
     )
     assert one == other
-    assert one.level is Level.COMMENTS
+    assert one.comments == ("directives", "todos")
     text = (HERE / "slimify.toml").read_text(encoding="utf-8")
     assert re.findall(r"^[\w-]+", text, flags=re.MULTILINE) == list(KEYS)
 
 
-@pytest.mark.parametrize("docstrings", Docstrings)
-def test_code_examples(docstrings: Docstrings) -> None:
+CODE = {
+    "comments-directives": Settings(comments=("directives",)),
+    "comments-todos": Settings(comments=("todos",)),
+    "comments-all": Settings(comments=("all",)),
+    "docstrings-sections": Settings(docstrings=("sections",)),
+    "docstrings-doctests": Settings(docstrings=("doctests",)),
+    "docstrings-details": Settings(docstrings=("details",)),
+    "docstrings-all": Settings(docstrings=("all",)),
+    "docstrings-private": Settings(docstrings=("private:all",)),
+}
+
+
+@pytest.mark.parametrize("name", CODE)
+def test_code_example(name: str) -> None:
     """The code after slimming is what slimify makes of the original."""
-    source = (HERE / "docstrings" / "original.txt").read_text(encoding="utf-8")
-    result = slim_source(source.encode(), comments=True, docstrings=docstrings)
-    path = HERE / "docstrings" / f"{docstrings}.txt"
+    source = (HERE / "code" / "original.txt").read_text(encoding="utf-8")
+    result = slim_source(source.encode(), CODE[name]).decode()
+    path = HERE / "code" / f"{name}.txt"
     if "UPDATE_EXAMPLES" in os.environ:
-        path.write_text(result.decode(), encoding="utf-8", newline="\n")
-    assert result.decode() == path.read_text(encoding="utf-8")
+        path.write_text(result, encoding="utf-8", newline="\n")
+    assert result == path.read_text(encoding="utf-8")
+    assert result != source
+
+
+def test_every_choice_has_an_example() -> None:
+    """Each kind of comment and part of a docstring is shown and explained."""
+    names = [f"comments-{kind}" for kind in Comments]
+    names += [f"docstrings-{part}" for part in Docstrings]
+    assert sorted([*names, "docstrings-private"]) == sorted(CODE)
+    page = (DOCS / "slimming.md").read_text(encoding="utf-8")
+    assert all(f"| `{choice}` |" in page for choice in (*Comments, *Docstrings))
+    assert all(f"`{scope}`" in page for scope in SCOPES)
 
 
 def test_every_example_is_shown() -> None:

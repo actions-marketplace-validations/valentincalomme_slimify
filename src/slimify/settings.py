@@ -4,13 +4,14 @@ import enum
 import os
 import re
 import tomllib
-from collections.abc import Mapping
-from dataclasses import dataclass, field
+from collections.abc import Collection, Mapping
+from dataclasses import dataclass
 from pathlib import Path
 
-__all__ = ["Docstrings", "Level", "Settings", "SettingsError", "load_settings"]
+__all__ = ["Comments", "Docstrings", "Settings", "SettingsError", "load_settings"]
 
 CONFIG_FILES = ("slimify.toml", ".slimify.toml", "pyproject.toml")
+NONE = "none"
 UNITS = {"b": 1, "kb": 1000, "mb": 1000**2, "gb": 1000**3}
 
 
@@ -18,40 +19,92 @@ class SettingsError(Exception):
     """A setting has a value that slimify doesn't understand."""
 
 
-class Level(enum.StrEnum):
-    """How far to go. Each level includes the ones before it."""
+class Comments(enum.StrEnum):
+    """Kinds of comments to remove. Licence notices always stay."""
 
-    FILES = "files"
-    """Remove unnecessary files, and leave all code as it is."""
-    COMMENTS = "comments"
-    """Remove comments too, except licence notices."""
+    ALL = "all"
+    DIRECTIVES = "directives"
+    """Comments for tools, such as `noqa` and `type: ignore`."""
+    TODOS = "todos"
+    """Comments that start with `TODO`, `FIXME`, `XXX` or `HACK`."""
 
 
 class Docstrings(enum.StrEnum):
-    """What to do with docstrings."""
+    """Parts of docstrings to remove."""
 
-    KEEP = "keep"
-    TRIM = "trim"
-    """Remove sections such as `Args` and `Returns`, and keep the rest."""
-    REMOVE = "remove"
+    ALL = "all"
+    DETAILS = "details"
+    """Everything after the first paragraph."""
+    SECTIONS = "sections"
+    """Sections such as `Args` and `Returns`."""
+    DOCTESTS = "doctests"
+    """Examples that start with `>>>`, with their output."""
+
+
+KINDS = ("modules", "classes", "functions", "methods")
+SCOPES = (
+    *KINDS,
+    "public",
+    "private",
+    "magic",
+    *(f"{access}-{kind}" for access in ("public", "private") for kind in KINDS),
+    "init-modules",
+    "magic-methods",
+)
+"""Whose docstrings to change, for example with `private:all`."""
 
 
 @dataclass(frozen=True)
 class Settings:
     """What to remove from a wheel. The defaults only remove unnecessary files."""
 
-    level: Level = Level.FILES
-    docstrings: Docstrings = Docstrings.KEEP
+    comments: tuple[str, ...] = ()
+    """Kinds from `Comments`, or patterns such as `# region*`."""
+    docstrings: tuple[str, ...] = ()
+    """Parts from `Docstrings`, for all docstrings or for a scope: `private:all`."""
     keep: tuple[str, ...] = ()
     """Patterns of files to leave alone, such as `demo/tests/public/*`."""
     remove: tuple[str, ...] = ()
     """Patterns of extra files to remove."""
-    max_size: int | None = field(default=None)
+    max_size: int | None = None
     """The largest size that `slimify check` accepts, in bytes."""
+
+    def __post_init__(self) -> None:
+        """Refuse kinds that don't exist, since they would do nothing."""
+        for value in self.comments:
+            if value not in list(Comments) and not value.startswith("#"):
+                msg = (
+                    f"{value!r} is not one of {_choices(Comments)}, "
+                    "or a pattern that starts with #"
+                )
+                raise SettingsError(msg)
+        for value in self.docstrings:
+            scope, separator, part = value.rpartition(":")
+            if part not in list(Docstrings):
+                msg = f"{part!r} is not one of {_choices(Docstrings)}"
+                raise SettingsError(msg)
+            if separator and scope not in SCOPES:
+                msg = f"{scope!r} is not one of {_choices(SCOPES)}"
+                raise SettingsError(msg)
+
+    def docstring_parts(self, scopes: Collection[str]) -> set[str]:
+        """Return what has to go from a docstring that is in all of these scopes.
+
+        >>> settings = Settings(docstrings=("sections", "private:doctests"))
+        >>> sorted(settings.docstring_parts({"methods", "private"}))
+        ['doctests', 'sections']
+        """
+        divided = [value.rpartition(":") for value in self.docstrings]
+        return {part for scope, _, part in divided if not scope or scope in scopes}
+
+    @property
+    def changes_code(self) -> bool:
+        """Whether modules can change, and not only the list of files."""
+        return bool(self.comments or self.docstrings)
 
 
 KEYS = {
-    "level": "level",
+    "comments": "comments",
     "docstrings": "docstrings",
     "keep": "keep",
     "remove": "remove",
@@ -88,8 +141,7 @@ def load_settings(
     for key, name in KEYS.items():
         variable = f"SLIMIFY_{name.upper()}"
         if text := environ.get(variable):
-            value = _split(text) if key in {"keep", "remove"} else text
-            values[name] = _convert(key, value, variable)
+            values[name] = _convert(key, _split(key, text), variable)
 
     for key, value in (options or {}).items():
         values[KEYS[key]] = _convert(key, value, f"--{key}")
@@ -135,12 +187,20 @@ def _read_config(path: Path) -> dict[str, object] | None:
 
 def _convert(key: str, value: object, origin: str) -> object:
     match key, value:
-        case "level", str():
-            kinds: type[Level | Docstrings] = Level
-        case "docstrings", str():
-            kinds = Docstrings
-        case "keep" | "remove", list() if all(isinstance(v, str) for v in value):
-            return tuple(value)
+        case "comments" | "docstrings", str():
+            return _convert(key, _split(key, value), origin)
+        case "max-size", list():
+            pass
+        case _, list() if all(isinstance(v, str) for v in value):
+            if key in {"keep", "remove"}:
+                return tuple(value)
+            chosen = tuple(v for v in value if v != NONE)
+            try:
+                Settings(**{KEYS[key]: chosen})  # type: ignore[arg-type]
+            except SettingsError as error:
+                msg = f"{origin}: {error}"
+                raise SettingsError(msg) from error
+            return chosen
         case "max-size", int() if not isinstance(value, bool) and value >= 0:
             return value
         case "max-size", str():
@@ -150,21 +210,16 @@ def _convert(key: str, value: object, origin: str) -> object:
                 msg = f"{origin}: {error}"
                 raise SettingsError(msg) from error
         case _:
-            wanted = {
-                "keep": "a list of patterns",
-                "remove": "a list of patterns",
-                "max-size": "a size",
-            }.get(key, "a string")
-            msg = f"{origin}: expected {wanted}, not {value!r}"
-            raise SettingsError(msg)
-    try:
-        return kinds(value)
-    except ValueError as error:
-        msg = f"{origin}: {value!r} is not one of {_choices(kinds)}"
-        raise SettingsError(msg) from error
+            pass
+    wanted = "a size" if key == "max-size" else "a list of strings"
+    msg = f"{origin}: expected {wanted}, not {value!r}"
+    raise SettingsError(msg)
 
 
-def _split(text: str) -> list[str]:
+def _split(key: str, text: str) -> str | list[str]:
+    """Divide a list that is written on one line."""
+    if key == "max-size":
+        return text
     return [part.strip() for part in text.split(",") if part.strip()]
 
 

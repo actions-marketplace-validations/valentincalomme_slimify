@@ -1,0 +1,35 @@
+name: slimify
+description: Show what your Python wheels are made of, and fail when they are untidy or too large.
+branding:
+  icon: package
+  color: green
+
+inputs:
+  wheels:
+    description: The wheels to check, as a path or a pattern.
+    default: dist/*.whl
+  max-size:
+    description: The largest size allowed, such as 500kB or 2MB. Without it, the settings of the project are used.
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      id: python
+      with:
+        python-version: "3.13"
+        # Leave the Python of the job as it is.
+        update-environment: false
+
+    - shell: bash
+      env:
+        PYTHON: ${{ steps.python.outputs.python-path }}
+        WHEELS: ${{ inputs.wheels }}
+        SLIMIFY_MAX_SIZE: ${{ inputs.max-size || env.SLIMIFY_MAX_SIZE }}
+        SLIMIFY_ACTION: ${{ github.action_path }}
+      # Slimify has no dependencies, so it runs without being installed.
+      run: |
+        export PYTHONPATH="$SLIMIFY_ACTION/src" PYTHONUTF8=1
+        "$PYTHON" -P -m slimify inspect --markdown "$WHEELS" >> "$GITHUB_STEP_SUMMARY"
+        "$PYTHON" -P -m slimify check "$WHEELS"

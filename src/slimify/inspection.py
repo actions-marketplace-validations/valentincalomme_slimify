@@ -89,7 +89,7 @@ def open_wheel(
         raise InvalidWheelError(msg) from error
 
 
-def _entry_size(info: zipfile.ZipInfo) -> int:
+def entry_size(info: zipfile.ZipInfo) -> int:
     """Return the bytes that a file takes in the archive, including its two headers.
 
     Files in a zip are compressed one by one, so removing one saves exactly this.
@@ -146,7 +146,7 @@ class WheelContents:
                 path=info.filename,
                 category=self.candidates[info.filename],
                 size=info.file_size,
-                savings=_entry_size(info),
+                savings=entry_size(info),
             )
             for info in self.files.values()
             if info.filename in self.candidates and info.filename not in in_use

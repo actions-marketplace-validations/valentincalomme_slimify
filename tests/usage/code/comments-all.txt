@@ -1,5 +1,5 @@
 # Copyright 2026 The greetings authors
-"""Greet people."""
+import json
 
 DEFAULT = "Hello"
 
@@ -7,12 +7,20 @@ DEFAULT = "Hello"
 def greet(name: str, word: str = DEFAULT) -> str:
     """Greet someone by name.
 
+    The name is used as it is.
+
     Args:
         name: Who to greet.
         word: How to greet them.
 
     Example:
-        greet("Ada")
+        >>> greet("Ada")
+        'Hello, Ada'
     """
 
-    return f"{word}, {name}"
+    return _join(word, name)
+
+
+def _join(*parts: str) -> str:
+    """Put a comma between the parts."""
+    return ", ".join(parts)

@@ -1,4 +1,4 @@
-$ slimify badge dist/greetings-1.0-py3-none-any.whl --level comments --format json
+$ slimify badge dist/greetings-1.0-py3-none-any.whl --comments all --format json
 {
   "schemaVersion": 1,
   "label": "slimify",

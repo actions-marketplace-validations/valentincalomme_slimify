@@ -2,7 +2,7 @@
 
 Keep Python wheels tidy and small.
 
-Wheels often hold files that their users never need, such as tests, C sources and development leftovers. Slimify finds them, and writes a smaller wheel without them. If you want to go further, it can also remove comments, and trim or remove docstrings.
+Wheels often hold files that their users never need, such as tests, C sources and development leftovers. Slimify finds them, and writes a smaller wheel without them. If you want to go further, it can also remove comments and parts of docstrings, and you choose which.
 
 ## Install
 
@@ -14,11 +14,26 @@ uv tool install git+https://github.com/valentincalomme/slimify
 
 ## Quick start
 
-Look at what a wheel could do without:
+Look at what a wheel is made of, and what it could do without:
 
 ```console
 $ slimify inspect dist/greetings-1.0-py3-none-any.whl
-greetings-1.0-py3-none-any.whl (4.9 kB)
+greetings-1.0-py3-none-any.whl (4.9 kB, 5.7 kB installed)
+
+Made of:
+     2.2 kB   44.0%  Tests (unnecessary)
+     1.3 kB   26.3%  Metadata
+      821 B   16.7%  Code
+      270 B    5.5%  Other files
+      220 B    4.5%  Docstrings
+      148 B    3.0%  Comments
+
+Largest files:
+     1.7 kB  greetings/tests/names.csv
+      687 B  greetings/core.py
+      673 B  greetings-1.0.dist-info/RECORD
+      348 B  greetings/tests/test_core.py
+      325 B  greetings/cli.py
 
 Tests: 3 files, 2.2 kB
      1.7 kB  greetings/tests/names.csv
@@ -47,9 +62,9 @@ Add `--dry-run` instead of `-o slimmed` to see the same report without writing a
 
 ## Features
 
-- `slimify inspect` lists unnecessary files and what they cost.
-- `slimify slim` writes smaller wheels. By default it only removes files. With `--level comments` it removes comments too, and with `--docstrings trim` or `--docstrings remove` it shortens docstrings.
-- `slimify check` fails when a wheel holds unnecessary files or is too large, for use in CI.
+- `slimify inspect` shows what a wheel is made of, and lists unnecessary files.
+- `slimify slim` writes smaller wheels. By default it only removes files. On request it also removes comments, all of them or only directives such as `noqa` and TODOs, and parts of docstrings, of all docstrings or for example only private ones.
+- `slimify check` fails when a wheel is larger than the limit you set, or holds unnecessary files. There is a GitHub Action, and a hook for prek and pre-commit.
 - `slimify verify` imports every module of the old and the new wheel, and reports differences.
 - `slimify badge` makes a badge that shows how much smaller your wheel is.
 - Settings come from options, environment variables, `slimify.toml`, `.slimify.toml` or `pyproject.toml`.
@@ -58,7 +73,7 @@ Add `--dry-run` instead of `-o slimmed` to see the same report without writing a
 
 These are the savings on wheels from PyPI, measured on 28 December 2026.
 
-| Wheel | Files only (default) | Comments too | Docstrings trimmed too | Docstrings removed too |
+| Wheel | Files only (default) | Comments too | Docstring sections too | All docstrings too |
 | --- | --- | --- | --- | --- |
 | networkx 3.7 | 47.5% | 52.7% | 59.3% | 79.4% |
 | jsonschema 4.26.0 | 55.3% | 57.9% | 61.1% | 67.1% |
@@ -71,9 +86,11 @@ Changing docstrings is not safe for every package. For example, `import numpy.ma
 
 ## Documentation
 
+- [See what a wheel is made of](https://github.com/valentincalomme/slimify/blob/main/docs/makeup.md)
 - [Slim a wheel](https://github.com/valentincalomme/slimify/blob/main/docs/slimming.md)
 - [Configuration](https://github.com/valentincalomme/slimify/blob/main/docs/configuration.md)
-- [Check wheels in CI](https://github.com/valentincalomme/slimify/blob/main/docs/ci.md)
+- [Limit the size](https://github.com/valentincalomme/slimify/blob/main/docs/limits.md)
+- [Compare two wheels](https://github.com/valentincalomme/slimify/blob/main/docs/verify.md)
 - [Make a badge](https://github.com/valentincalomme/slimify/blob/main/docs/badge.md)
 - [Use it from Python](https://github.com/valentincalomme/slimify/blob/main/docs/python.md)
 - [How it stays safe](https://github.com/valentincalomme/slimify/blob/main/docs/safety.md)

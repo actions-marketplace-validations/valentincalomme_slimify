@@ -1,5 +1,5 @@
 # Copyright 2026 The greetings authors
-"""Greet people."""
+import json  # noqa: F401
 
 DEFAULT = "Hello"  # translated elsewhere
 
@@ -7,12 +7,20 @@ DEFAULT = "Hello"  # translated elsewhere
 def greet(name: str, word: str = DEFAULT) -> str:
     """Greet someone by name.
 
+    The name is used as it is.
+
     Args:
         name: Who to greet.
         word: How to greet them.
 
     Example:
-        greet("Ada")
+        >>> greet("Ada")
+        'Hello, Ada'
     """
-    # No exclamation mark, that is up to the caller.
-    return f"{word}, {name}"
+    # TODO: support several names
+    return _join(word, name)
+
+
+def _join(*parts: str) -> str:
+
+    return ", ".join(parts)

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from slimify.settings import Docstrings, Level, Settings
+from slimify.settings import Settings
 from slimify.slimming import slim_wheel
 from slimify.verification import verify_wheel
 from tests.demo import FILES, build_wheel
@@ -35,14 +35,14 @@ def package_tests(tmp_path: Path) -> Path:
     return path
 
 
-@pytest.mark.parametrize("docstrings", Docstrings)
-@pytest.mark.parametrize("level", Level)
+@pytest.mark.parametrize("docstrings", [(), ("sections", "doctests"), ("all",)])
+@pytest.mark.parametrize("comments", [(), ("all",)])
 def test_slimmed_wheel_does_the_same(
     tmp_path: Path,
     environment: Environment,
     package_tests: Path,
-    level: Level,
-    docstrings: Docstrings,
+    comments: tuple[str, ...],
+    docstrings: tuple[str, ...],
 ) -> None:
     """It gets smaller, it installs, and its commands, errors and tests are the same."""
     wheel = build_wheel(tmp_path / "dist")
@@ -52,7 +52,7 @@ def test_slimmed_wheel_does_the_same(
     assert "ValueError: unknown language" in expected["error"]
     assert (environment.site / "greetings" / "tests").exists()
 
-    settings = Settings(level=level, docstrings=docstrings)
+    settings = Settings(comments=comments, docstrings=docstrings)
     report = slim_wheel(wheel, tmp_path / "slimmed", settings)
     assert report.output is not None
     assert report.output.stat().st_size < wheel.stat().st_size

@@ -5,8 +5,6 @@ from pathlib import Path
 import pytest
 
 from slimify.settings import (
-    Docstrings,
-    Level,
     Settings,
     SettingsError,
     load_settings,
@@ -23,7 +21,7 @@ def write(path: Path, text: str) -> Path:
 def test_defaults(tmp_path: Path) -> None:
     """Without settings, only files are removed."""
     settings = load_settings(directory=tmp_path, environ={})
-    assert settings == Settings(Level.FILES, Docstrings.KEEP, (), (), None)
+    assert settings == Settings((), (), (), (), None)
 
 
 @pytest.mark.parametrize(
@@ -34,39 +32,49 @@ def test_reads_every_key_from_a_file(tmp_path: Path, name: str, header: str) -> 
     """All files take the same keys."""
     write(
         tmp_path / name,
-        f'{header}\nlevel = "comments"\ndocstrings = "trim"\nkeep = ["a/*"]\n'
+        f'{header}\ncomments = ["todos", "# region*"]\ndocstrings = "private:all"\n'
+        'keep = ["a/*"]\n'
         'remove = ["b", "c"]\nmax-size = "1.5 MB"\n',
     )
     assert load_settings(directory=tmp_path, environ={}) == Settings(
-        Level.COMMENTS, Docstrings.TRIM, ("a/*",), ("b", "c"), 1_500_000
+        comments=("todos", "# region*"),
+        docstrings=("private:all",),
+        keep=("a/*",),
+        remove=("b", "c"),
+        max_size=1_500_000,
     )
 
 
 def test_reads_every_key_from_the_environment(tmp_path: Path) -> None:
     """Lists are separated by commas."""
     environ = {
-        "SLIMIFY_LEVEL": "comments",
-        "SLIMIFY_DOCSTRINGS": "remove",
+        "SLIMIFY_COMMENTS": "todos, # region*",
+        "SLIMIFY_DOCSTRINGS": "sections,init-modules:all",
         "SLIMIFY_KEEP": "a/*, b",
         "SLIMIFY_REMOVE": "c",
         "SLIMIFY_MAX_SIZE": "500kB",
     }
     assert load_settings(directory=tmp_path, environ=environ) == Settings(
-        Level.COMMENTS, Docstrings.REMOVE, ("a/*", "b"), ("c",), 500_000
+        comments=("todos", "# region*"),
+        docstrings=("sections", "init-modules:all"),
+        keep=("a/*", "b"),
+        remove=("c",),
+        max_size=500_000,
     )
 
 
 def test_options_win_over_environment_over_file(tmp_path: Path) -> None:
     """Each source only replaces what it sets."""
     write(
-        tmp_path / "slimify.toml", 'level = "files"\ndocstrings = "trim"\nkeep = ["a"]'
+        tmp_path / "slimify.toml",
+        'comments = "todos"\ndocstrings = "all"\nkeep = ["a"]',
     )
     settings = load_settings(
-        {"level": "comments"},
+        {"comments": "all"},
         directory=tmp_path,
-        environ={"SLIMIFY_LEVEL": "files", "SLIMIFY_DOCSTRINGS": "remove"},
+        environ={"SLIMIFY_COMMENTS": "directives", "SLIMIFY_DOCSTRINGS": "none"},
     )
-    assert settings == Settings(Level.COMMENTS, Docstrings.REMOVE, ("a",))
+    assert settings == Settings(comments=("all",), docstrings=(), keep=("a",))
 
 
 def test_uses_the_first_file_only(tmp_path: Path) -> None:
@@ -74,17 +82,17 @@ def test_uses_the_first_file_only(tmp_path: Path) -> None:
     write(tmp_path / "pyproject.toml", '[project]\nname = "x"\n')
     assert load_settings(directory=tmp_path, environ={}) == Settings()
     write(tmp_path / "pyproject.toml", '[tool.slimify]\nkeep = ["a"]\n')
-    write(tmp_path / ".slimify.toml", 'level = "comments"\n')
+    write(tmp_path / ".slimify.toml", 'comments = "all"\n')
     settings = load_settings(directory=tmp_path, environ={})
-    assert settings == Settings(Level.COMMENTS)
+    assert settings == Settings(comments=("all",))
 
 
 def test_config_replaces_the_search(tmp_path: Path) -> None:
     """The file can have any name."""
-    write(tmp_path / "slimify.toml", 'level = "comments"')
-    other = write(tmp_path / "other.toml", 'docstrings = "trim"')
+    write(tmp_path / "slimify.toml", 'comments = "all"')
+    other = write(tmp_path / "other.toml", 'docstrings = "sections"')
     settings = load_settings(config=other, directory=tmp_path, environ={})
-    assert settings == Settings(docstrings=Docstrings.TRIM)
+    assert settings == Settings(docstrings=("sections",))
     with pytest.raises(FileNotFoundError):
         load_settings(config=tmp_path / "missing.toml", environ={})
 
@@ -92,14 +100,18 @@ def test_config_replaces_the_search(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("text", "message"),
     [
-        ('levle = "files"', "unknown setting 'levle', use level, docstrings"),
-        ('level = "all"', "level: 'all' is not one of files, comments"),
-        ("level = 1", "level: expected a string, not 1"),
-        ('keep = "a"', "keep: expected a list of patterns, not 'a'"),
+        ('coments = "all"', "unknown setting 'coments', use comments, docstrings"),
+        ('comments = ["todo"]', "comments: 'todo' is not one of all, directives"),
+        ('docstrings = "trim"', "docstrings: 'trim' is not one of all, details"),
+        ('docstrings = "hidden:all"', "'hidden' is not one of modules, classes"),
+        ('docstrings = "private"', "'private' is not one of all, details"),
+        ("comments = 1", "comments: expected a list of strings, not 1"),
+        ("max-size = []", "max-size: expected a size"),
+        ('keep = "a"', "keep: expected a list of strings, not 'a'"),
         ("remove = [1]", "remove: expected a list"),
         ('max-size = "big"', "'big' is not a size"),
         ("max-size = true", "max-size: expected a size"),
-        ("level = ", "slimify.toml: "),
+        ("comments = ", "slimify.toml: "),
     ],
 )
 def test_explains_mistakes(tmp_path: Path, text: str, message: str) -> None:
@@ -112,8 +124,8 @@ def test_explains_mistakes(tmp_path: Path, text: str, message: str) -> None:
 
 def test_explains_mistakes_in_the_environment(tmp_path: Path) -> None:
     """The message names the variable."""
-    with pytest.raises(SettingsError, match="SLIMIFY_LEVEL: 'x' is not one of"):
-        load_settings(directory=tmp_path, environ={"SLIMIFY_LEVEL": "x"})
+    with pytest.raises(SettingsError, match="SLIMIFY_COMMENTS: 'x' is not one of"):
+        load_settings(directory=tmp_path, environ={"SLIMIFY_COMMENTS": "x"})
 
 
 @pytest.mark.parametrize("text", ["", "kB", "-1", "1 TB", "1,5 MB"])

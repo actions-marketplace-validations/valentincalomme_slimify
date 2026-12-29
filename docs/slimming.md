@@ -18,7 +18,7 @@ A dry run does all the work and then throws the result away, so its numbers are 
 
 ## Unnecessary files
 
-By default slimify only removes files, and leaves your code as it is.
+By default slimify only removes files, and leaves your code as it is. `slimify inspect` lists them.
 
 | Category | Examples |
 | --- | --- |
@@ -43,52 +43,118 @@ A pattern is compared with the path once installed, such as `greetings/tests/dat
 
 Files that you keep are not changed either.
 
+## Code
+
+Comments and docstrings only go if you ask for it, and you choose which ones. The examples below all start from this module:
+
+```python
+--8<-- "tests/usage/code/original.txt"
+```
+
+Lines are left empty rather than removed, so that line numbers in tracebacks still match your repository.
+
 ## Comments
 
-With `--level comments`, comments are removed too. This includes directives such as `noqa` and `type: ignore`, which only matter to the people who develop the package.
+`--comments` takes one or more of these, separated by commas, as in `--comments directives,todos`.
 
-These stay:
+| Kind | What goes |
+| --- | --- |
+| `directives` | Comments for tools, such as `noqa`, `type: ignore`, `pragma: no cover` and `fmt: off`. In `# why  # noqa` the explanation stays. |
+| `todos` | Comments that start with `TODO`, `FIXME`, `XXX` or `HACK`, with the lines below that are indented further |
+| `all` | All comments |
+
+=== "directives"
+
+    ```python
+    --8<-- "tests/usage/code/comments-directives.txt"
+    ```
+
+=== "todos"
+
+    ```python
+    --8<-- "tests/usage/code/comments-todos.txt"
+    ```
+
+=== "all"
+
+    ```python
+    --8<-- "tests/usage/code/comments-all.txt"
+    ```
+
+For anything else, use a pattern that starts with `#`. For example, `--comments "todos,# region*"` also removes comments that start with `# region`.
+
+These always stay:
 
 - licence and copyright notices, wherever they are
 - the `#!` line and the encoding at the top of a file
 
-Lines are left empty rather than removed, so that line numbers in tracebacks still match your repository.
-
 ## Docstrings
 
-What to do with docstrings depends on the package, so it is a separate setting.
+`--docstrings` takes one or more parts to remove, separated by commas. What fits depends on your package: editors show docstrings when people use a library, but nobody sees them in a tool that is only used as a command.
 
-| `--docstrings` | What happens | Fits |
-| --- | --- | --- |
-| `keep` (default) | Nothing changes | Libraries that people use in an editor |
-| `trim` | Sections such as `Args`, `Returns` and `Raises` go, and the rest stays | Libraries with a documentation site |
-| `remove` | Docstrings go | Tools that are only used as a command |
+| Part | What goes |
+| --- | --- |
+| `sections` | Sections such as `Args`, `Returns` and `Raises`, in Google, NumPy and Sphinx style |
+| `doctests` | Examples that start with `>>>`, with their output, and the title above if nothing else is left under it |
+| `details` | Everything after the first paragraph |
+| `all` | The whole docstring |
 
-Trimming understands the Google, NumPy and Sphinx styles. Examples and notes stay. Your documentation site is built from the repository, so it stays complete, but editors no longer show descriptions of parameters.
+=== "sections"
 
-This is a module before slimming:
+    ```python
+    --8<-- "tests/usage/code/docstrings-sections.txt"
+    ```
+
+=== "doctests"
+
+    ```python
+    --8<-- "tests/usage/code/docstrings-doctests.txt"
+    ```
+
+=== "details"
+
+    ```python
+    --8<-- "tests/usage/code/docstrings-details.txt"
+    ```
+
+=== "all"
+
+    ```python
+    --8<-- "tests/usage/code/docstrings-all.txt"
+    ```
+
+Your documentation site is built from the repository, so it stays complete.
+
+### Choose whose docstrings
+
+Put a scope and a colon in front of a part to remove it from some docstrings only. With `--docstrings private:all`, public docstrings stay:
 
 ```python
---8<-- "tests/usage/docstrings/original.txt"
+--8<-- "tests/usage/code/docstrings-private.txt"
 ```
 
-=== "Comments removed"
+These are the scopes:
 
-    ```python
-    --8<-- "tests/usage/docstrings/keep.txt"
-    ```
+| Scope | Whose docstrings |
+| --- | --- |
+| `modules`, `classes`, `functions`, `methods` | Everything of that kind |
+| `public`, `private` | Everything that users of your package can or can't see |
+| `magic`, or `magic-methods` | Methods such as `__init__` and `__len__` |
+| `init-modules` | `__init__.py` files |
+| `public-modules`, `public-classes`, `public-functions`, `public-methods` | Public items of one kind |
+| `private-modules`, `private-classes`, `private-functions`, `private-methods` | Private items of one kind |
 
-=== "Docstrings trimmed too"
+You can combine as many as you like, and each one adds to the others:
 
-    ```python
-    --8<-- "tests/usage/docstrings/trim.txt"
-    ```
+| `--docstrings` | What goes |
+| --- | --- |
+| `init-modules:all,private-modules:all` | The docstrings of `__init__.py` files and private modules |
+| `sections,magic:all` | Sections everywhere, and all of the docstrings of magic methods |
+| `private:details,public:doctests` | All but the first paragraph of private docstrings, and the doctests in public ones |
 
-=== "Docstrings removed too"
+Private are names that start with an underscore, everything inside a private class, and functions inside functions. Magic methods are public, unless their class is private. A module is private when its own name or that of a directory above it starts with an underscore. This is about the docstring at the top of the module: what is in it goes by its own name, because it is often imported somewhere public.
 
-    ```python
-    --8<-- "tests/usage/docstrings/remove.txt"
-    ```
+### What always stays
 
 Some docstrings always stay, because people see them:
 

@@ -2,7 +2,8 @@
 
 None of this exists yet.
 
-- A plugin for hatch that slims wheels as part of the build, a GitHub Action, and a pre-commit hook that checks the size of the build
+- A plugin for hatch that slims wheels as part of the build
+- Removing branches for Python versions and operating systems that the wheel is not for
 - Joining lines and removing blank lines and spaces, the way JavaScript minifiers do
 - Removing type hints
 - Removing `assert` statements

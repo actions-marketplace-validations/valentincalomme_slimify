@@ -22,7 +22,7 @@ from slimify.inspection import (
     WheelContents,
     open_wheel,
 )
-from slimify.settings import Docstrings, Level, Settings
+from slimify.settings import Settings
 
 __all__ = ["ChangedFile", "SkippedFile", "SlimReport", "slim_wheel"]
 
@@ -140,17 +140,16 @@ def _edit_modules(
     contents: WheelContents, removed: set[str], settings: Settings
 ) -> _Edits:
     edits = _Edits()
-    comments = settings.level is not Level.FILES
-    if not comments and settings.docstrings is Docstrings.KEEP:
+    if not settings.changes_code:
         return edits
     for name in contents.modules.values():
         if name in removed or name in contents.kept:
             continue
         source = contents.archive.read(name)
-        if settings.docstrings is not Docstrings.KEEP and _reads_docstrings(source):
+        if settings.docstrings and _reads_docstrings(source):
             edits.reads_docstrings.append(name)
         try:
-            new = slim_source(source, comments=comments, docstrings=settings.docstrings)
+            new = slim_source(source, settings, contents.installed[name])
         except CannotSlimError as error:
             edits.skipped.append(SkippedFile(name, str(error)))
             continue

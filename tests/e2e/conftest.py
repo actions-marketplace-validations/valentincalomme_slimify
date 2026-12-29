@@ -5,6 +5,7 @@ import subprocess
 import sys
 import sysconfig
 import venv
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -35,7 +36,9 @@ class Environment:
         return run(command, PIP_NO_INDEX="1", PIP_DISABLE_PIP_VERSION_CHECK="1")
 
 
-def run(command: list[str | Path], *, check: bool = True, **environment: str) -> str:
+def run(
+    command: Sequence[str | Path], *, check: bool = True, **environment: str
+) -> str:
     """Run a command, and return everything that it printed."""
     result = subprocess.run(
         command,
