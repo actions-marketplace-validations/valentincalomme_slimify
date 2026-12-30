@@ -8,6 +8,7 @@ import argparse
 import os
 import re
 import shlex
+import tomllib
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -51,8 +52,13 @@ def compare(shown: str, actual: str) -> None:
     assert re.sub(r" +", " ", NUMBER.sub("N", actual)) == re.sub(
         r" +", " ", NUMBER.sub("N", shown)
     )
-    numbers = [[float(n) for n in NUMBER.findall(text)] for text in (shown, actual)]
-    assert numbers[1] == pytest.approx(numbers[0], rel=0.05, abs=1)
+    pairs = zip(NUMBER.finditer(shown), NUMBER.finditer(actual), strict=True)
+    for expected, found in pairs:
+        # A few bytes are already more than 5% of something small.
+        margin = 5 if shown.startswith(" B", expected.end()) else 1
+        assert float(found[0]) == pytest.approx(
+            float(expected[0]), rel=0.05, abs=margin
+        )
 
 
 def split(text: str) -> Iterator[tuple[str, str]]:
@@ -166,11 +172,12 @@ def test_every_choice_has_an_example() -> None:
 
 def test_every_example_is_shown() -> None:
     """An example that no page includes is not worth keeping."""
-    pages = "\n".join(path.read_text(encoding="utf-8") for path in DOCS.glob("*.md"))
+    pages = "\n".join(path.read_text(encoding="utf-8") for path in DOCS.rglob("*.md"))
     included = set(re.findall(r'--8<-- "tests/usage/([^":]+)', pages))
     files = {path.relative_to(HERE).as_posix() for path in HERE.rglob("*.console")}
     files |= {path.relative_to(HERE).as_posix() for path in HERE.rglob("[!.]*.toml")}
     files |= {path.relative_to(HERE).as_posix() for path in HERE.glob("*/*.txt")}
+    files |= {path.relative_to(HERE).as_posix() for path in HERE.rglob("*.yml")}
     assert files <= included
     assert all((HERE / name).exists() for name in included)
 
@@ -201,3 +208,26 @@ def test_every_setting_is_documented() -> None:
     text = (DOCS / "configuration.md").read_text(encoding="utf-8")
     for key, name in KEYS.items():
         assert f"| `{key}` | `SLIMIFY_{name.upper()}` |" in text
+
+
+def test_every_page_is_in_the_navigation() -> None:
+    """A page that isn't there can only be found by accident."""
+
+    def pages(entry: object) -> Iterator[str]:
+        if isinstance(entry, str):
+            yield entry
+        elif isinstance(entry, dict | list):
+            for part in entry.values() if isinstance(entry, dict) else entry:
+                yield from pages(part)
+
+    text = (ROOT / "zensical.toml").read_text(encoding="utf-8")
+    listed = sorted(pages(tomllib.loads(text)["project"]["nav"]))
+    assert listed == sorted(p.relative_to(DOCS).as_posix() for p in DOCS.rglob("*.md"))
+
+
+def test_every_module_is_explained() -> None:
+    """The page about how slimify is built has a row for each module."""
+    text = (DOCS / "contributing" / "architecture.md").read_text(encoding="utf-8")
+    modules = {path.stem for path in (ROOT / "src" / "slimify").glob("*.py")}
+    rows = set(re.findall(r"^\| `(\w+)` \|", text, flags=re.MULTILINE))
+    assert rows == modules - {"__init__", "__main__"}

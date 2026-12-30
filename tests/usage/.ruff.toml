@@ -4,3 +4,4 @@ extend = "../.ruff.toml"
 [lint.per-file-ignores]
 # The documentation shows these examples, each with its own imports and output
 "test_api.py" = ["import-outside-top-level", "print"]
+"test_internals.py" = ["import-outside-top-level"]
