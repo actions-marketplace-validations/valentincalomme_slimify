@@ -24,10 +24,9 @@ from slimify._trim import trim_text
 from slimify.cli import main
 from slimify.settings import Comments, Docstrings, Override, Settings
 from slimify.slimming import SlimReport, slim_wheel
-from tests.demo import build_wheel, read_wheel
+from tests.demo import RECORD, build_wheel, read_wheel
 
 EVERYTHING = Settings(comments=("all",), docstrings=("all",))
-RECORD = "greetings-1.0.dist-info/RECORD"
 
 # Runs in a new process, because Python orders sets differently in each one.
 SLIM = """
