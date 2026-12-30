@@ -9,7 +9,7 @@ path = "src/slimify/__init__.py"
 packages = ["src/slimify"]
 
 [tool.hatch.build.targets.sdist]
-exclude = ["/docs/demo.gif"] # Only the README and the documentation show it
+exclude = ["/docs/assets/demo.gif"] # Only the README and the documentation show it
 
 [project]
 name = "slimify"
@@ -110,7 +110,7 @@ extend-immutable-calls = ["pathlib.PurePosixPath"]
 [tool.ruff.lint.pydocstyle]
 convention = "google"
 
-# Checks commit messages and pull request titles. CONTRIBUTING.md explains the format.
+# Checks commit messages and pull request titles. docs/contributing/pull-requests.md explains the format.
 [tool.commitizen]
 name = "cz_customize"
 # Git writes these itself, and so does the revert button on GitHub
@@ -133,7 +133,7 @@ filename = "src/slimify/__init__.py"
 
 # The version in the examples for the action, the hook and uvx
 [[tool.bumpversion.files]]
-filename = "docs/limits.md"
+filename = "docs/guides/limits.md"
 search = "v{current_version}"
 replace = "v{new_version}"
 

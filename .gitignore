@@ -29,7 +29,6 @@
 !/.github/
 !/changes/
 !/docs/
-!/scripts/
 !/src/
 !/tests/
 
@@ -47,4 +46,4 @@
 # Documentation
 !/docs/**/
 !/docs/**/*.md
-!/docs/demo.gif
+!/docs/demo.tape

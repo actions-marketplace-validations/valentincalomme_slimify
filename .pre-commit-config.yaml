@@ -1,4 +1,4 @@
-# Run by prek, see CONTRIBUTING.md
+# Run by prek, see docs/contributing/setup.md
 fail_fast: true
 default_install_hook_types: [pre-commit, commit-msg]
 default_stages: [pre-commit]
@@ -61,12 +61,12 @@ repos:
         pass_filenames: false
 
       - id: commit-message
-        name: 'commit message such as "feat: add size limits", see CONTRIBUTING.md'
+        name: 'commit message such as "feat: add size limits", see docs/contributing/pull-requests.md'
         entry: just check-message
         language: system
         stages: [commit-msg]
 
-      # The format of the changelog entries, which CONTRIBUTING.md explains
+      # The format of the changelog entries, which docs/contributing/pull-requests.md explains
       - id: entry-name
         name: changelog entries have a name such as 12.added.md
         entry: Name it after the pull request and the kind of change, such as 12.added.md
