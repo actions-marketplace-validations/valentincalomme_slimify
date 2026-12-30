@@ -6,7 +6,7 @@ import os
 import re
 import tomllib
 import urllib.parse
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Container, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -17,8 +17,13 @@ __all__ = ["Comments", "Docstrings", "Settings", "SettingsError", "load_settings
 
 _LOG = logging.getLogger(__name__)
 
+# The first one with settings counts, so a file for slimify alone wins over
+# pyproject.toml.
 CONFIG_FILES = ("slimify.toml", ".slimify.toml", "pyproject.toml")
+# Undoes a setting of the file. An empty environment variable can't do that, because it
+# counts as one that isn't set.
 NONE = "none"
+# PyPI shows sizes in these units, so a limit means the same here and there.
 UNITS = {"b": 1, "kb": 1000, "mb": 1000**2, "gb": 1000**3}
 
 
@@ -65,6 +70,9 @@ SCOPES = (
 class Settings:
     """What to remove from a wheel. The defaults only remove unnecessary files."""
 
+    # Tuples and not lists, so that nothing can change after the check in __post_init__.
+    # Why the defaults leave the code alone:
+    # https://valentincalomme.github.io/slimify/contributing/decisions/#only-unnecessary-files-go-by-default
     comments: tuple[str, ...] = ()
     """Kinds from `Comments`, or patterns such as `# region*`."""
     docstrings: tuple[str, ...] = ()
@@ -108,7 +116,7 @@ class Settings:
                 msg = f"{scope!r} is not one of {_choices(SCOPES)}"
                 raise SettingsError(msg)
 
-    def docstring_parts(self, scopes: Collection[str]) -> set[str]:
+    def docstring_parts(self, scopes: Container[str]) -> set[str]:
         """Return what has to go from a docstring that is in all of these scopes.
 
         >>> settings = Settings(docstrings=("sections", "private:doctests"))
