@@ -560,7 +560,7 @@ def _check_wheel(
     if report.flagged:
         count, savings = _count(report.flagged), _format_size(report.savings)
         problems.append(f"{count} to remove ({savings}), see slimify inspect")
-    if settings.forbid_comments:
+    if settings.forbids_comments:
         found, sections = _check_comments(wheel, settings, show_all=show_all)
         problems += found
         details += sections
@@ -701,7 +701,9 @@ def _tip(item: Item, problem: Problem) -> str:
     if item.line is None:
         return "leave these files in with the keep setting, or stop using them."
     if item.line == COMMENTS:
-        return "it reads its own source, so put '# slimify: skip-file' in these files."
+        return (
+            "it reads its own source, so put '# slimify: keep-comments' in these files."
+        )
     if "NoneType" in problem.message:
         return (
             "allow for a missing docstring there, for example with "
