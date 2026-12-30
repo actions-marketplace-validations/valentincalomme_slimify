@@ -133,6 +133,10 @@ Slimify refuses a password in a settings file, because those are usually committ
 
 The price is that these parts can't be read on GitHub, and that a change in slimify can change a page without anyone looking at it.
 
+### Slimify slims its own wheel
+
+*Decided.* The wheel on PyPI has no comments and no private docstrings, and only the first line of the public ones. Most people use slimify as a command. Using it from Python is for advanced users, who can [look things up](../reference/python.md). The price is that editors show less, and that people who read the installed code have to look in the repository for the reasons behind it.
+
 ### The code is the source of the reference
 
 *Decided.* The descriptions of commands, options and settings are written once, in the code, and the reference is made from them when the site is built. A second text would get old, and no test can tell whether a description is still true to the code.
