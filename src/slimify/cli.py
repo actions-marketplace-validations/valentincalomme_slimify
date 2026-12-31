@@ -50,6 +50,7 @@ from slimify._build import BuildError, build_wheel
 from slimify._config import format_settings
 from slimify._log import redact
 from slimify._options import build_parser
+from slimify._skill import SkillError, write_skill
 from slimify._terminal import (
     ProgressLine,
     bold,
@@ -131,6 +132,7 @@ def _run(options: argparse.Namespace) -> int:
         DiagnosisError,
         DependencyError,
         VerificationError,
+        SkillError,
     ) as error:
         return _fail(str(error), error, needs_log=isinstance(error, NEEDS_LOG))
     except OSError as error:
@@ -425,10 +427,9 @@ def _check_comments(
 
 
 def _verify(options: argparse.Namespace, _: Settings) -> int:
+    before, after = _expand_one(options.before), _expand_one(options.after)
     with _show_progress():
-        result = verify_wheel(
-            options.before, options.after, command=options.test_command
-        )
+        result = verify_wheel(before, after, command=options.test_command)
     show(verification_as_text(result), sys.stdout)
     if not result.conclusive:
         msg = "nothing could be compared, are the dependencies installed?"
@@ -491,14 +492,21 @@ def _config(_: argparse.Namespace, settings: Settings) -> int:
     return 0
 
 
+def _skill(_: argparse.Namespace, __: Settings) -> int:
+    for path in write_skill(Path()):
+        print(f"Written to {path}")
+    return 0
+
+
 def _badge(options: argparse.Namespace, settings: Settings) -> int:
+    before = _expand_one(options.before)
     if options.after is None:
         with _show_progress():
-            report = slim_wheel(options.before, None, settings)
+            report = slim_wheel(before, None, settings)
         size, new_size = report.size, report.new_size
     else:
-        size = inspect_wheel(options.before).size
-        new_size = inspect_wheel(options.after).size
+        size = inspect_wheel(before).size
+        new_size = inspect_wheel(_expand_one(options.after)).size
     make = badge_json if options.format == "json" else badge_markdown
     badge = make(size, new_size)
     if options.output is None:
@@ -614,4 +622,5 @@ COMMANDS: Mapping[str, Callable[[argparse.Namespace, Settings], int]] = {
     "diagnose": _diagnose,
     "badge": _badge,
     "config": _config,
+    "skill": _skill,
 }
