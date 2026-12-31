@@ -44,6 +44,10 @@ Each guide answers one question. If slimify is new to you, [get started](../star
 
     What takes the space, in a wheel and in its dependencies.
 
+- **[Tidy compiled code](compiled.md)**
+
+    Leave out symbols for debuggers and second copies when you build.
+
 - **[See why a wheel grew](growth.md)**
 
     What a new version adds, compared with the last release.

@@ -20,6 +20,7 @@ Everything is in `src/slimify`. Modules without an underscore in front can be [u
 | `dependencies` | Finds out what else gets downloaded, and how large that is |
 | `badge` | Makes a badge from two sizes |
 | `_rules` | Decides from a path alone whether a file looks unnecessary |
+| `_compiled` | Finds what a compiled file only holds for debuggers |
 | `_advice` | Suggests settings that leave the unnecessary files out of the build |
 | `_compression` | Compresses files on several threads, and writes them to a zip file |
 | `_references` | Finds what a module mentions, with `ast` |
@@ -55,6 +56,7 @@ diagnosis -> [slimming; verification]
 slimming -> _compression
 [slimming; makeup; comments] -> inspection
 [verification; dependencies] -> inspection
+makeup -> _compiled
 inspection -> [_source; _advice]
 _source -> [_code; _layout; _trim]
 _advice -> _rules
