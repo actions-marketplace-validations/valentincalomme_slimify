@@ -5,6 +5,8 @@ from pathlib import Path
 import pytest
 
 from slimify.dependencies import (
+    DependencyError,
+    install_dependencies,
     measure_dependencies,
 )
 from tests.demo import build_package
@@ -156,3 +158,33 @@ class TestWhatCounts:
     def test_finds_names_that_do_not_occur(self, app: Path) -> None:
         """A typo would otherwise go unnoticed."""
         assert measure_dependencies(app).missing(["big-one", "typo"]) == ["typo"]
+
+
+class TestInstalling:
+    """Comparing two wheels needs what they import."""
+
+    def test_leaves_out_the_wheel_itself(self, tmp_path: Path, index: Path) -> None:
+        """Python would find a file there that is missing in the smaller wheel."""
+        build_package(index, "direct", 10, ["indirect"])
+        build_package(index, "indirect", 10)
+        app = build_package(tmp_path, "app", 10, ["direct"])
+        install_dependencies(app, tmp_path / "needed")
+        found = {path.name for path in (tmp_path / "needed").glob("*.py")}
+        assert found == {"direct.py", "indirect.py"}
+
+    @pytest.mark.usefixtures("index")
+    def test_error_of_pip_has_no_colours(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The action asks for colours, and slimify would show the codes of pip."""
+        monkeypatch.setenv("FORCE_COLOR", "1")
+        app = build_package(tmp_path, "app", 10, ["absent"])
+        with pytest.raises(DependencyError, match="No matching distribution") as error:
+            install_dependencies(app, tmp_path / "needed")
+        assert "\x1b" not in str(error.value)
+
+    @pytest.mark.usefixtures("index")
+    def test_installs_nothing_without_dependencies(self, tmp_path: Path) -> None:
+        """Then there is nothing to ask pip for."""
+        install_dependencies(build_package(tmp_path, "app", 10), tmp_path / "needed")
+        assert not (tmp_path / "needed").exists()

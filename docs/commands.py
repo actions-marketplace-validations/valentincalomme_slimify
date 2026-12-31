@@ -63,6 +63,8 @@ def define_env(env: "MacroEnv") -> None:
     ]
     env.variables["comments"] = tuple(Comments)
     env.variables["docstrings"] = tuple(Docstrings)
+    action = yaml.safe_load((ROOT / "action.yml").read_text(encoding="utf-8"))
+    env.variables["action_inputs"] = action["inputs"]
     env.variables["recipes"] = _find_recipes()
     env.variables["issue_forms"] = tuple(_find_issue_forms())
     env.macro(tables)

@@ -31,6 +31,7 @@ __all__ = [
     "DirectDependency",
     "Package",
     "download_wheel",
+    "install_dependencies",
     "measure_dependencies",
 ]
 
@@ -396,6 +397,33 @@ def download_wheel(
     return wheel
 
 
+def install_dependencies(
+    wheel: str | os.PathLike[str], directory: Path, *, index_url: str | None = None
+) -> None:
+    """Install what a wheel needs in a directory, but not the wheel itself.
+
+    `verify_wheel` can use that directory. The packages are the ones that pip would
+    install here, from the package index at `index_url` or else the one that pip is
+    set up for.
+
+    Raises `DependencyError` if that fails.
+    """
+    wheel = Path(wheel).resolve()
+    root = _normalize(wheel.name.split("-")[0])
+    # With the wheel itself next to them, Python could find a file there that is missing
+    # in the slimmed wheel, and nobody would notice.
+    requirements = [
+        _pinned(item)
+        for item in _ask_pip(wheel, (), index_url)["install"]
+        if _normalize(item["metadata"]["name"]) != root
+    ]
+    if requirements:
+        step(f"Installing {len(requirements)} packages to import the modules")
+        # Someone can have set pip up for another place, and pip refuses to take two.
+        options = ("--no-deps", "--no-user", "--prefix=", f"--target={directory}")
+        _run_pip("install", *options, *requirements, index_url=index_url)
+
+
 def _download(
     directory: Path, requirements: Iterable[str], index_url: str | None
 ) -> None:
@@ -425,6 +453,8 @@ def _run_pip(command: str, *arguments: str, index_url: str | None) -> str:
             # Building a package would run its code.
             "--only-binary=:all:",
             "--disable-pip-version-check",
+            # With FORCE_COLOR, the codes for colours would end up in our messages.
+            "--no-color",
             # The rest is about where pip looked, which only the log is for.
             *([] if _LOG.isEnabledFor(logging.DEBUG) else ["--quiet"]),
             *arguments,
