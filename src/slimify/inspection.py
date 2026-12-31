@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
+from slimify._progress import step
 from slimify._references import References, defines_tests, find_references, parse
 from slimify._rules import Category, categorize, is_test_filename
 from slimify.settings import (
@@ -168,6 +169,7 @@ class WheelContents:
 
     def report(self) -> Report:
         """List the files that look unnecessary."""
+        step("Looking for unnecessary files")
         in_use = self.find_in_use()
         flagged = [
             FlaggedFile(
