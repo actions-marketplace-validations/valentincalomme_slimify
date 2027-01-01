@@ -27,7 +27,7 @@ from slimify.settings import (
 )
 from slimify.slimming import slim_wheel
 from tests.demo import CLI, CORE, build_wheel, read_wheel, written
-from tests.usage.files import prepare, serve_releases
+from tests.usage.files import find_packages, prepare, serve_releases
 
 HERE = Path(__file__).parent
 ROOT = HERE.parent.parent
@@ -45,8 +45,8 @@ def run(command: str, capsys: pytest.CaptureFixture[str]) -> str:
     words = shlex.split(command)
     with pytest.MonkeyPatch.context() as patch:
         # The examples with dependencies use the packages that they come with.
-        patch.setenv("PIP_NO_INDEX", "1")
-        patch.setenv("PIP_FIND_LINKS", str(Path("packages").resolve()))
+        for name, value in find_packages(Path()).items():
+            patch.setenv(name, value)
         while "=" in words[0]:
             patch.setenv(*words.pop(0).split("=", 1))
         assert words.pop(0) == "slimify"
@@ -138,7 +138,8 @@ class TestCommands:
         self, subtests: pytest.Subtests
     ) -> None:
         """VHS can't read the stylesheet, so its script repeats a few colours of it."""
-        tape = (DOCS / "demo.tape").read_text(encoding="utf-8")
+        look = DOCS / "recordings" / "_look.tape"
+        tape = look.read_text(encoding="utf-8")
         css = (DOCS / "assets" / "extra.css").read_text(encoding="utf-8")
         theme = json.loads(tape.split("\nSet Theme ")[1].splitlines()[0])
         dark = css.split('[data-md-color-scheme="slate"] {')[1].split("}")[0]
