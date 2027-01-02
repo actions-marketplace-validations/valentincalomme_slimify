@@ -4,6 +4,7 @@ The .console files hold commands with their output. Run the tests with the varia
 UPDATE_EXAMPLES set to write the current output to them.
 """
 
+import json
 import os
 import re
 import shlex
@@ -26,7 +27,7 @@ from slimify.settings import (
 )
 from slimify.slimming import slim_wheel
 from tests.demo import CLI, CORE, build_wheel, read_wheel, written
-from tests.usage.files import prepare
+from tests.usage.files import find_packages, prepare, serve_releases
 
 HERE = Path(__file__).parent
 ROOT = HERE.parent.parent
@@ -44,12 +45,18 @@ def run(command: str, capsys: pytest.CaptureFixture[str]) -> str:
     words = shlex.split(command)
     with pytest.MonkeyPatch.context() as patch:
         # The examples with dependencies use the packages that they come with.
-        patch.setenv("PIP_NO_INDEX", "1")
-        patch.setenv("PIP_FIND_LINKS", str(Path("packages").resolve()))
+        for name, value in find_packages(Path()).items():
+            patch.setenv(name, value)
         while "=" in words[0]:
             patch.setenv(*words.pop(0).split("=", 1))
         assert words.pop(0) == "slimify"
-        cli.main(words)
+        if words[0] == "history":
+            # Dates and earlier releases need a real index, which pip then knows about.
+            with serve_releases(Path("releases")) as url:
+                patch.setenv("PIP_INDEX_URL", url)
+                cli.main(words)
+        else:
+            cli.main(words)
     captured = capsys.readouterr()
     return (captured.out + captured.err).replace("\\", "/")
 
@@ -126,6 +133,26 @@ class TestCommands:
         text = (ROOT / "README.md").read_text(encoding="utf-8")
         shown = re.findall(r"^\$ (.+)", text, flags=re.MULTILINE)
         assert re.findall(r'^Type "(slimify .+)"', tape, flags=re.MULTILINE) == shown
+
+    def test_of_the_recording_have_the_colours_of_the_site(
+        self, subtests: pytest.Subtests
+    ) -> None:
+        """VHS can't read the stylesheet, so its script repeats a few colours of it."""
+        look = DOCS / "recordings" / "_look.tape"
+        tape = look.read_text(encoding="utf-8")
+        css = (DOCS / "assets" / "extra.css").read_text(encoding="utf-8")
+        theme = json.loads(tape.split("\nSet Theme ")[1].splitlines()[0])
+        dark = css.split('[data-md-color-scheme="slate"] {')[1].split("}")[0]
+        site = dict(re.findall(r"--md-([\w-]+): (#\w+);", dark))
+        for name, variable in (
+            ("background", "code-bg-color"),
+            ("foreground", "code-fg-color"),
+            ("green", "accent-fg-color"),
+            ("yellow", "code-hl-function-color"),
+            ("red", "code-hl-number-color"),
+        ):
+            with subtests.test(name):
+                assert theme[name] == site[variable]
 
 
 class TestConfiguration:

@@ -157,6 +157,8 @@ docs: docs-wheel
     uv run python -m zensical build --clean --strict
     @# The badge in the README reads site/badge.json, which is published with the documentation.
     uv run slimify badge dist/*.whl --format json -o site/badge.json
+    @# The chart in the README. Without these options, the settings in pyproject.toml would count.
+    uv run slimify history joblib --comments none --docstrings none --code none -o site/assets/size.svg
 
 # Find dead links in the documentation, the README and the code, on the internet too
 [group("docs")]
@@ -174,10 +176,11 @@ serve-docs: docs-wheel
 study:
     uv run python -c "from docs.study import main; main()"
 
-# Record the terminal, to look at in site/assets/demo.gif. Needs mise, which gets the rest.
+# Record the terminal, to look at in site/assets. Needs mise, which gets the rest.
 [group("docs")]
 record:
-    mise --env record exec -- uv run vhs docs/demo.tape
+    @# Each one is mostly waiting, so four at a time take little longer than one
+    ls docs/demo.tape docs/recordings/[!_]*.tape | mise --env record exec -- xargs -P 4 -n 1 uv run vhs --quiet
 
 # Build the package, slim the wheel, and check how PyPI will show it
 [group("release")]
@@ -193,10 +196,10 @@ build:
     uv run --isolated --no-project --with "{{ justfile_directory() }}/dist/slimify-$(uv version --short)-py3-none-any.whl" python -c "from slimify._skill import SKILL; SKILL.read_bytes()"
     uv run --group release twine check --strict dist/*
 
-# Describe a change for the changelog, such as `just change added 12` for pull request 12
+# Describe a change for the changelog, such as `just change added`
 [group("release")]
-change type pull="+":
-    uv run towncrier create {{ towncrier }} {{ pull }}.{{ type }}.md
+change type:
+    uv run towncrier create {{ towncrier }} +.{{ type }}.md
 
 # Show what the changelog will say about the next release
 [group("release")]
@@ -205,10 +208,33 @@ changes:
 
 # Set the version and date the changelog, such as `just release 0.1.0`. Publishes nothing.
 [group("release")]
-release version:
+release version: number-changes
     uv run --group release bump-my-version bump --config-file .config/bumpversion.toml --current-version "$(uv run slimify --version)" --new-version {{ version }}
     uv lock
     uv run towncrier build {{ towncrier }} --yes --version "$(uv run slimify --version)"
+
+# Name each entry after its pull request, so that the changelog links to it. Nobody knows that
+# number while writing the entry, but the squashed commit that added it ends with it.
+[private]
+number-changes:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    shopt -s nullglob
+    for entry in changes/+*.md; do
+        title="$(git log --max-count=1 --diff-filter=A --format=%s -- "$entry")"
+        if ! [[ "$title" =~ \(#([0-9]+)\)$ ]]; then
+            echo "$entry gets no link, because no merged pull request added it"
+            continue
+        fi
+        kind="${entry#*.}"
+        new="changes/${BASH_REMATCH[1]}.$kind"
+        # One pull request can have several entries of a kind
+        for (( n = 1; ; n++ )); do
+            if ! [ -e "$new" ]; then break; fi
+            new="changes/${BASH_REMATCH[1]}.${kind%.md}.$n.md"
+        done
+        git mv "$entry" "$new"
+    done
 
 # Print what the changelog says about a version. A final one includes its trial versions.
 [group("release")]

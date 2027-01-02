@@ -57,6 +57,10 @@ What someone chose to keep is accepted. A module that can't be read is not, beca
 
 *Working choice.* `slimify check --slim`, also in the hook, checks what slimming would leave, but only for those who ask. If the hook always did that, it would never report an unnecessary file, and people who don't slim their wheels would publish it.
 
+### A project can use its own version of slimify
+
+*Working choice.* A project that has slimify in its lock file shouldn't have to keep the version of the hook and the action the same. The action has an input for it, `slimify-command`. For the hook there is only [an example](../guides/limits.md#use-the-version-in-your-lock-file), because a hook from this repository always needs a `rev`, which would be the second version again.
+
 ### Pure Python, without dependencies
 
 *Decided* that it is pure Python, and a *working choice* that it has no dependencies. A tool against needless downloads should not cause many itself. It can also run from a checkout without being installed, and the GitHub Action does that.
@@ -175,6 +179,16 @@ The list is meant to be pasted in public. So it shows only the server of an inde
 ### Settings files have the names and order of mise
 
 *Decided* that slimify looks for its file in the same places as mise, in the same order, with `pyproject.toml` last. A *working choice* that it stops at the first file. mise also combines files, and reads personal ones and those in directories above. With those, the same project could give another wheel on another computer.
+
+### Ask the index about earlier releases
+
+*Working choice.* `slimify history` asks the index itself, because pip has no command for what it needs. pip doesn't tell when a release came out, and only knows wheels that can be installed here. The history of a package with compiled code would then start at the first release for the Python that runs slimify.
+
+The price is that a password in a `.netrc` file or a keyring is not found, only one in the address. Slimify sends that to the server in the address, and to no other.
+
+### Draw the chart without a library
+
+*Working choice.* A chart with two lines is a short text file in SVG, and a library for it would be many times as large as slimify. An SVG also stays sharp, and can follow light and dark mode.
 
 ### Leave passwords to pip
 

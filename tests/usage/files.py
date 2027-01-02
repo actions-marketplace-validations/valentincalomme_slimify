@@ -2,10 +2,13 @@
 
 import hashlib
 import shutil
+from collections.abc import Generator, Mapping
+from contextlib import contextmanager
 from pathlib import Path
 
 from tests.demo import build_package, build_wheel
 from tests.elf import build_elf
+from tests.server import serve
 
 HERE = Path(__file__).parent
 
@@ -45,6 +48,26 @@ NEXT = {
         for code in LANGUAGES
     },
 }
+
+
+# The tests of the package grew with each release. Nobody noticed without a chart.
+RELEASES = {"1.0": "2026-01-02", "1.1": "2026-03-19", "1.2": "2026-07-06"}
+
+
+@contextmanager
+def serve_releases(directory: Path) -> Generator[str]:
+    """Run an index with releases of the example, and return its address."""
+    with serve() as index:
+        for n, (version, date) in enumerate(RELEASES.items()):
+            data = {f"greetings/tests/data_{i}.bin": noise(1500 * n) for i in range(n)}
+            index.add_all({build_wheel(directory, {**NEXT, **data}, version): date})
+        yield index.url
+
+
+def find_packages(directory: Path) -> Mapping[str, str]:
+    """Return the variables that make pip use the packages of the examples."""
+    packages = (directory / "packages").resolve()
+    return {"PIP_NO_INDEX": "1", "PIP_FIND_LINKS": str(packages)}
 
 
 def noise(size: int) -> bytes:

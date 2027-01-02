@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from tests.demo import build_wheel
+from tests.usage.files import serve_releases
 
 # Only the group `docs` has what this needs. If it doesn't load for another reason, the
 # check of the coverage fails.
@@ -90,6 +91,17 @@ class TestSlimifyOnItself:
         assert shown.startswith("```console\n$ slimify check dist/*.whl\n")
         assert "Written to slimmed" in shown
 
+    def test_shows_images_below_the_output(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """No file of the site has them, so they are in the page."""
+        with serve_releases(tmp_path / "releases") as url:
+            monkeypatch.setenv("PIP_INDEX_URL", url)
+            page = commands.run_on_itself("slimify history greetings -o size.svg")
+        text, _, image = page.partition("```\n\n")
+        assert "greetings (3 releases)" in text
+        assert image.startswith('<img alt="size.svg" src="data:image/svg+xml;base64,')
+
     def test_ignores_the_settings_of_who_builds_the_site(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -136,6 +148,20 @@ class TestChanges:
         """Slimify may have nothing of a kind, and the page has to say so."""
         shown = commands.change_itself()
         assert shown == "No function of slimify has anything that this removes."
+
+
+class TestRecordings:
+    """A page shows a recording that is only made later, when the site is published."""
+
+    def test_are_shown_with_a_description(self) -> None:
+        """Quotes in it don't end the attribute."""
+        shown = commands.recording("inspect", 'Shows "bars"')
+        assert shown.startswith('<img alt="Shows &quot;bars&quot;" src="../assets/')
+
+    def test_stop_the_build_without_a_script(self) -> None:
+        """Otherwise nobody would notice the missing image."""
+        with pytest.raises(FileNotFoundError, match=r"nothing\.tape doesn't exist"):
+            commands.recording("nothing", "")
 
 
 class TestDrawings:

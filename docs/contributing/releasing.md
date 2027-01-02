@@ -2,12 +2,12 @@
 
 `main` is the only long-lived branch. **A release is a pull request that changes the version, and merging it publishes that version.** Merging any other pull request publishes nothing.
 
-1. On a branch, run `just release 0.2.0`. [bump-my-version](https://callowayproject.github.io/bump-my-version/) sets the version, also in the examples for the action and the hook, and towncrier moves the files in `changes` into `CHANGELOG.md`. Read the changelog once more, and put the most important changes first.
+1. On a branch, run `just release 0.2.0`. [bump-my-version](https://callowayproject.github.io/bump-my-version/) sets the version, also in the examples for the action and the hook, each entry gets the number of its pull request, and towncrier moves the files in `changes` into `CHANGELOG.md`. Read the changelog once more, and put the most important changes first.
 2. Open a pull request called `chore: release 0.2.0`, with nothing else in it.
 3. Merge it when CI is green. A version on PyPI can be hidden, but never replaced.
 4. After a final version, [show it on the GitHub Marketplace](#show-it-on-the-github-marketplace).
 
-The `release` workflow does the rest. It runs CI, publishes to PyPI, makes the tag and the GitHub release, and then publishes [the documentation of that version](documentation.md#what-gets-published). It stops if the version already has a tag, or has no release notes.
+The `release` workflow does the rest. It runs the same checks as a pull request, every test on every system and version of Python, and the property tests with new examples. Then it publishes to PyPI, makes the tag and the GitHub release, and publishes [the documentation of that version](documentation.md#what-gets-published). It stops if the version already has a tag, or has no release notes.
 
 The wheel on PyPI is slimmed by slimify itself, with the settings in `pyproject.toml`. `just build` does that, and fails if the small wheel doesn't work or still has comments. The original stays in `built`, and what gets published is in `dist`. The source distribution is not changed.
 

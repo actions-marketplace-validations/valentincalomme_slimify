@@ -17,9 +17,15 @@ max-size = "500kB"
 
 `slimify check` fails when a wheel is over the limit, and shows what takes the space. It also fails when a wheel holds unnecessary files, and suggests [how to leave them out of the build](backends.md#leave-tests-out-from-the-start).
 
-```console
---8<-- "tests/usage/check.console"
-```
+=== "Recording"
+
+    {{ recording("check", "A terminal, where slimify check says that a wheel is over its limit, and shows what takes the space") }}
+
+=== "Text"
+
+    ```console
+    --8<-- "tests/usage/check.console"
+    ```
 
 This is slimify's own wheel, with a limit that is far too low:
 
@@ -58,7 +64,7 @@ The exit code is 0 when all is well, 1 when a wheel fails, and 2 when something 
 
 ```yaml
 - run: uv build
-- uses: valentincalomme/slimify@v0.2.0
+- uses: valentincalomme/slimify@v0.3.0rc0
 ```
 
 It counts dependencies for one version of Python, which you can choose, on the system of the job.
@@ -70,7 +76,7 @@ There is a hook for [prek](https://prek.j178.dev) and [pre-commit](https://pre-c
 ```yaml
 repos:
   - repo: https://github.com/valentincalomme/slimify
-    rev: v0.2.0
+    rev: v0.3.0rc0
     hooks:
       - id: slimify-check
 ```
@@ -97,6 +103,16 @@ repos:
     hooks:
       - id: slimify-check
 ```
+
+### Use the version in your lock file
+
+If slimify is one of the development dependencies of your project, your lock file already has its version. With a local hook, there is no second version to keep the same:
+
+```yaml
+--8<-- "tests/usage/automate/hook.yml"
+```
+
+Options such as `--slim` go behind the command in `entry`. Without uv, start slimify in the way that your project does, such as `poetry run slimify`. [The action can do the same](action.md#use-the-version-in-your-lock-file).
 
 ## Without a hook
 
